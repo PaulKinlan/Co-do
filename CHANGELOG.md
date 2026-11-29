@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.66] - 2026-11-29
+
+### Added
+
+- WebCodecs/mediabunny media fast path, inline diff approval, local folder search (#210)
+
 ## [0.1.65] - 2026-11-29
 
 ### Other
@@ -729,5 +735,7 @@ We've improved our changelog and version tracking to automatically update the ap
 
 [0.1.64]: https://github.com/PaulKinlan/Co-do/compare/v0.1.63......v0.1.64
 
-[Unreleased]: https://github.com/PaulKinlan/Co-do/compare/v0.1.65...HEAD
 [0.1.65]: https://github.com/PaulKinlan/Co-do/compare/v0.1.64......v0.1.65
+
+[Unreleased]: https://github.com/PaulKinlan/Co-do/compare/v0.1.66...HEAD
+[0.1.66]: https://github.com/PaulKinlan/Co-do/compare/v0.1.65......v0.1.66
