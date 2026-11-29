@@ -46,7 +46,7 @@
     "typescript": "^5.7.2",
     "vite": "^7.3.7",
     "vitest": "^4.1.12",
-    "wrangler": "^4.23.0"
+    "wrangler": "^4.169.1"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^3.0.140",
