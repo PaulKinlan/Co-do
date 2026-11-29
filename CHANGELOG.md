@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.65] - 2026-11-29
+
+### Other
+
+- Merge remote-tracking branch 'origin/main'
+- Migrate Co-do to Cloudflare Workers, remove Deno references, and update README
+
 ## [0.1.64] - 2026-11-29
 
 ### Other
@@ -720,5 +727,7 @@ We've improved our changelog and version tracking to automatically update the ap
 
 [0.1.63]: https://github.com/PaulKinlan/Co-do/compare/v0.1.62......v0.1.63
 
-[Unreleased]: https://github.com/PaulKinlan/Co-do/compare/v0.1.64...HEAD
 [0.1.64]: https://github.com/PaulKinlan/Co-do/compare/v0.1.63......v0.1.64
+
+[Unreleased]: https://github.com/PaulKinlan/Co-do/compare/v0.1.65...HEAD
+[0.1.65]: https://github.com/PaulKinlan/Co-do/compare/v0.1.64......v0.1.65
