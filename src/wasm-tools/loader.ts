@@ -180,7 +180,7 @@ export class WasmToolLoader {
     // Validate manifest against schema
     const parseResult = WasmToolManifestSchema.safeParse(manifestRaw);
     if (!parseResult.success) {
-      const errors = parseResult.error.errors.map(e => `${e.path.join('.')}: ${e.message}`).join(', ');
+      const errors = parseResult.error.issues.map(e => `${e.path.join('.')}: ${e.message}`).join(', ');
       throw new Error(`Invalid manifest: ${errors}`);
     }
     const manifest = parseResult.data;

@@ -33,7 +33,7 @@ export const WasmToolManifestSchema = z.object({
   description: z.string(),
   parameters: z.object({
     type: z.literal('object'),
-    properties: z.record(ParameterDefinitionSchema),
+    properties: z.record(z.string(), ParameterDefinitionSchema),
     required: z.array(z.string()).optional(),
   }),
   returns: z.object({
