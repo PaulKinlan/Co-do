@@ -880,7 +880,7 @@ export const pipeTool = tool({
   inputSchema: z.object({
     commands: z.array(z.object({
       tool: z.string().describe('The pipeable command name to execute'),
-      args: z.record(z.unknown()).optional().default({})
+      args: z.record(z.string(), z.unknown()).optional().default({})
         .describe('Arguments for the command'),
     })).min(1)
       .describe('Commands to execute in sequence. Output of each becomes input to the next.'),
