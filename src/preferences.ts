@@ -78,7 +78,7 @@ export interface UserPreferences {
   dataShareWarningAcknowledged: boolean;
   // Legacy fields for migration only
   apiKey?: string;
-  aiProvider?: 'anthropic' | 'openai' | 'google' | 'openrouter';
+  aiProvider?: 'anthropic' | 'openai' | 'google' | 'openrouter' | 'openai-compatible';
   model?: string;
 }
 
@@ -188,6 +188,9 @@ export class PreferencesManager {
    */
   private loadPreferences(): UserPreferences {
     try {
+      if (typeof localStorage === 'undefined' || typeof localStorage.getItem !== 'function') {
+        return { ...DEFAULT_PREFERENCES };
+      }
       const stored = localStorage.getItem(STORAGE_KEY);
       if (stored) {
         const parsed = JSON.parse(stored);

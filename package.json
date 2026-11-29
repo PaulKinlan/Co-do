@@ -9,9 +9,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "test -d node_modules || npm install && npm run wasm:build && tsc && deno run -A npm:vite build && mkdir -p dist/wasm-tools/binaries && (cp wasm-tools/binaries/*.wasm dist/wasm-tools/binaries/ 2>/dev/null || echo 'No WASM binaries to copy')",
+    "build": "test -d node_modules || npm install && npm run wasm:build && tsc --noEmit && tsc -p tsconfig.worker.json --noEmit && vite build && mkdir -p dist/wasm-tools/binaries && (cp wasm-tools/binaries/*.wasm dist/wasm-tools/binaries/ 2>/dev/null || echo 'No WASM binaries to copy')",
+    "build:cf": "tsc --noEmit && tsc -p tsconfig.worker.json --noEmit && CLOUDFLARE_BUILD=1 vite build && mkdir -p dist/wasm-tools/binaries && (cp wasm-tools/binaries/*.wasm dist/wasm-tools/binaries/ 2>/dev/null || echo 'No WASM binaries to copy')",
+    "cf:dev": "wrangler dev",
+    "cf:deploy": "npm run build:cf && wrangler deploy",
     "preview": "vite preview",
-    "type-check": "test -d node_modules || npm install && tsc --noEmit",
+    "type-check": "test -d node_modules || npm install && tsc --noEmit && tsc -p tsconfig.worker.json --noEmit",
     "test": "playwright test",
     "test:unit": "vitest run",
     "test:unit:watch": "vitest",
@@ -22,7 +25,7 @@
     "test:headed": "playwright test --headed",
     "test:debug": "playwright test --debug",
     "test:report": "playwright show-report",
-    "build:web-only": "test -d node_modules || npm install && tsc && deno run -A npm:vite build",
+    "build:web-only": "test -d node_modules || npm install && tsc --noEmit && tsc -p tsconfig.worker.json --noEmit && vite build && mkdir -p dist/wasm-tools/binaries && (cp wasm-tools/binaries/*.wasm dist/wasm-tools/binaries/ 2>/dev/null || echo 'No WASM binaries to copy')",
     "wasm:build": "bash wasm-tools/build.sh",
     "wasm:build:native": "bash wasm-tools/build.sh --native-only",
     "wasm:help": "bash wasm-tools/build.sh --help"
@@ -42,7 +45,8 @@
     "@types/node": "^25.2.0",
     "typescript": "^5.7.2",
     "vite": "^7.3.1",
-    "vitest": "^4.0.18"
+    "vitest": "^4.0.18",
+    "wrangler": "^4.23.0"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^3.0.36",

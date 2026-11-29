@@ -8,6 +8,7 @@ import {
   existsSync,
   mkdirSync,
   copyFileSync,
+  unlinkSync,
 } from 'node:fs';
 import { join, resolve, basename, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,7 +17,7 @@ import { execSync } from 'node:child_process';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 import { buildCspHeaderForProvider, isWasmWorkerRequest } from './server/csp';
-import { parseCookies, PROVIDER_COOKIE_NAME } from './server/providers';
+import { ENDPOINT_COOKIE_NAME, parseCookies, PROVIDER_COOKIE_NAME } from './server/providers';
 
 // Read version from package.json
 function getPackageVersion(): string | null {
@@ -175,6 +176,12 @@ function wasmHashPlugin(): Plugin {
       // 2. Copy lazy-loaded npm WASM/JS files from node_modules
       let npmCount = 0;
       const missingNpmFiles: string[] = [];
+      const isCloudflareBuild = process.env.CLOUDFLARE_BUILD === '1';
+      // Cloudflare Workers Assets enforces a 25 MiB per-file limit. Split larger files into 16 MiB parts
+      // that server/main.ts reassembles transparently via streaming.
+      const CF_MAX_SINGLE_FILE_BYTES = 24 * 1024 * 1024;
+      const CF_CHUNK_BYTES = 16 * 1024 * 1024;
+
       for (const [filename, srcPath] of Object.entries(NPM_WASM_FILES)) {
         if (!existsSync(srcPath)) {
           missingNpmFiles.push(`${filename} (expected at ${srcPath})`);
@@ -189,7 +196,20 @@ function wasmHashPlugin(): Plugin {
         const hashedName = `${name}-${hash}${ext}`;
         const destPath = join(destDir, hashedName);
 
-        copyFileSync(srcPath, destPath);
+        if (isCloudflareBuild && content.byteLength > CF_MAX_SINGLE_FILE_BYTES) {
+          let partIndex = 0;
+          for (let offset = 0; offset < content.byteLength; offset += CF_CHUNK_BYTES) {
+            const chunk = content.subarray(offset, Math.min(offset + CF_CHUNK_BYTES, content.byteLength));
+            writeFileSync(`${destPath}.part${partIndex}`, chunk);
+            partIndex++;
+          }
+          if (existsSync(destPath)) {
+            unlinkSync(destPath);
+          }
+          console.log(`✓ Split ${hashedName} (${(content.byteLength / 1024 / 1024).toFixed(1)} MiB) into ${partIndex} Cloudflare asset parts`);
+        } else {
+          copyFileSync(srcPath, destPath);
+        }
 
         const originalUrl = `wasm-tools/binaries/${filename}`;
         const hashedUrl = `wasm-tools/binaries/${hashedName}`;
@@ -232,10 +252,19 @@ function dynamicCspPlugin(): Plugin {
     name: 'dynamic-csp',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
+        const reqUrl = new URL(req.url ?? '/', 'http://localhost');
         const cookies = parseCookies(req.headers.cookie);
-        const providerId = cookies[PROVIDER_COOKIE_NAME];
+        const providerId =
+          reqUrl.searchParams.get('provider') ??
+          reqUrl.searchParams.get(PROVIDER_COOKIE_NAME) ??
+          (typeof req.headers['x-co-do-provider'] === 'string' ? req.headers['x-co-do-provider'] : undefined) ??
+          cookies[PROVIDER_COOKIE_NAME];
+        const customEndpoint =
+          reqUrl.searchParams.get('endpoint') ??
+          (typeof req.headers['x-co-do-endpoint'] === 'string' ? req.headers['x-co-do-endpoint'] : undefined) ??
+          cookies[ENDPOINT_COOKIE_NAME];
         const isWorker = isWasmWorkerRequest(req.url ?? '');
-        const cspHeader = buildCspHeaderForProvider(providerId, isWorker);
+        const cspHeader = buildCspHeaderForProvider(providerId || undefined, isWorker, customEndpoint);
         res.setHeader('Content-Security-Policy', cspHeader);
         next();
       });

@@ -2,7 +2,7 @@
 // Uses network-first strategy with cache fallback for offline support
 // Update detection is handled by version.json checking in main.ts
 const CACHE_NAME = 'co-do-cache';
-const BASE_PATH = '/Co-do/';
+const BASE_PATH = '/';
 
 // Install event - skip waiting to activate immediately
 self.addEventListener('install', () => {
@@ -38,7 +38,8 @@ self.addEventListener('fetch', (event) => {
   if (
     url.hostname === 'api.anthropic.com' ||
     url.hostname === 'api.openai.com' ||
-    url.hostname === 'generativelanguage.googleapis.com'
+    url.hostname === 'generativelanguage.googleapis.com' ||
+    url.hostname === 'openrouter.ai'
   ) {
     event.respondWith(
       fetch(request).catch((error) => {

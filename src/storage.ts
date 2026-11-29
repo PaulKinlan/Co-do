@@ -6,9 +6,10 @@
 export interface ProviderConfig {
   id: string; // Unique identifier
   name: string; // User-defined name for this configuration
-  provider: 'anthropic' | 'openai' | 'google' | 'openrouter';
+  provider: 'anthropic' | 'openai' | 'google' | 'openrouter' | 'openai-compatible';
   apiKey: string;
   model: string;
+  baseUrl?: string; // Optional custom endpoint (e.g. Ollama, Cloudflare AI Gateway, proxy)
   isDefault: boolean;
   createdAt: number;
   updatedAt: number;

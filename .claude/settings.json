@@ -7,11 +7,6 @@
             "type": "command",
             "command": "bun x gh-setup-hooks",
             "timeout": 120
-          },
-          {
-            "type": "command",
-            "command": "command -v deno || curl -fsSL https://deno.land/install.sh | sh",
-            "timeout": 120
           }
         ]
       }
@@ -38,8 +33,7 @@
       "Bash(npm test)",
       "Bash(python3:*)",
       "Bash(git rev-parse:*)",
-      "Bash(gh pr:*)",
-      "Bash(deno:*)"
+      "Bash(gh pr:*)"
     ]
   }
 }

@@ -156,3 +156,6 @@ public/wasm-tools
 # macOS
 .DS_Store
 **/.DS_Store
+
+# Cloudflare Wrangler local state
+.wrangler/

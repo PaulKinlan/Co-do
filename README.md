@@ -1,14 +1,14 @@
 # Co-do
 
-An AI-powered file system manager built with the File System Access API. Co-do lets you select a folder on your local machine and use AI to perform operations on the files within.
+An AI-powered file system manager built with the File System Access API, hosted on Cloudflare Workers at **[https://co-do.xyz](https://co-do.xyz)**. Co-do lets you select a folder on your local machine and use AI to perform operations on the files within.
 
 ## Features
 
 ### Core Features
 
 - **File System Access**: Native browser integration with your local file system using the File System Access API
-- **AI-Powered**: Use Anthropic Claude, OpenAI GPT, Google Gemini, or OpenRouter to interact with your files
-- **Multi-Provider Support**: Configure multiple AI providers and switch between them seamlessly
+- **AI-Powered**: Use Anthropic Claude, OpenAI GPT, Google Gemini, OpenRouter, or OpenAI-compatible / local endpoints (Ollama, LM Studio, Cloudflare AI Gateway, self-hosted proxies) to interact with your files
+- **Multi-Provider Support**: Configure multiple AI providers and switch between them seamlessly, including custom API base URLs and custom model IDs
 - **Real-time Streaming**: AI responses stream in real-time as they're generated
 - **Granular Permissions**: Control which operations the AI can perform (always allow, ask, or never allow)
 - **Client-Side Only**: Your API key and files never leave your browser (except for AI model API calls)
@@ -78,26 +78,44 @@ npm install
 ### Development
 
 ```bash
-npm run dev
+npm run dev       # Vite dev server at http://localhost:3000 (with dynamic CSP middleware)
+npm run cf:dev    # Local Cloudflare Workers preview via Wrangler
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Open [http://localhost:3000](http://localhost:3000) in your browser for Vite HMR development, or run `npm run build:cf && npm run cf:dev` to preview the exact Cloudflare Workers runtime locally.
 
 ### Building
 
 ```bash
-npm run build
+npm run build           # Full build (WASM + TypeScript + Vite)
+npm run build:web-only  # Build without recompiling C/WASM tools
+npm run build:cf        # Production build for Cloudflare Workers (splits >25 MiB assets)
 ```
 
 The built files will be in the `dist` directory.
 
+### Deployment (Cloudflare Workers)
+
+Co-do runs on **Cloudflare Workers** with **Workers Static Assets** (`wrangler.jsonc`), serving `https://co-do.xyz`:
+
+- **Worker-first routing** (`run_worker_first: true`): Every request passes through `server/main.ts` before fetching static files from `env.ASSETS`, so dynamic per-provider `Content-Security-Policy` headers, security headers, cache directives, and `/api/health` are enforced consistently at the edge.
+- **Large WASM asset chunking**: `npm run build:cf` sets `CLOUDFLARE_BUILD=1`, which splits static assets over 24 MiB (such as the ~31 MiB `ffmpeg-core.wasm` binary) into 16 MiB `.part0`/`.part1` files to stay within Cloudflare Workers Assets' 25 MiB per-file limit. `server/main.ts` transparently streams and reassembles chunked binaries on demand.
+- **Health endpoint**: `GET /api/health` returns `{ "status": "ok", "service": "co-do", "runtime": "cloudflare-workers", "timestamp": "..." }`.
+
+```bash
+npm run build:cf                  # Type-check client + worker and build dist/ for Cloudflare
+npx wrangler deploy --dry-run     # Verify Worker bundle & static asset upload manifest
+npm run cf:deploy                 # Build and deploy to Cloudflare Workers (co-do.xyz)
+```
+
 ### Testing
 
 ```bash
-npm test              # Run all tests
-npm run test:visual   # Visual regression tests only
+npm run test:unit           # Run Vitest unit tests (Worker, CSP, providers, models, tools)
+npm test                    # Run all Playwright tests
+npm run test:visual         # Visual regression tests only
 npm run test:accessibility  # Accessibility tests only
-npm run test:ui       # Interactive test mode
+npm run test:ui             # Interactive Playwright test mode
 ```
 
 ### PWA Setup
@@ -113,9 +131,9 @@ For detailed PWA setup instructions, see [PWA-SETUP.md](PWA-SETUP.md).
 
 ## Usage
 
-1. **Select an AI Provider**: Choose between Anthropic, OpenAI, Google, or OpenRouter
-2. **Enter API Key**: Your API key is stored locally and only sent to the selected AI provider
-3. **Choose a Model**: Select which AI model to use
+1. **Select an AI Provider**: Choose between Anthropic, OpenAI, Google, OpenRouter, or OpenAI-Compatible / Local
+2. **Enter API Key (or Custom Endpoint)**: Your API key is stored locally in IndexedDB and only sent to the selected AI provider; optional custom base URLs (e.g., Ollama on `http://localhost:11434/v1` or Cloudflare AI Gateway over `https://`) are supported
+3. **Choose a Model**: Select a built-in model or enter a custom model ID
 4. **Select a Folder**: Click "Select Folder" to choose a directory on your local machine
 5. **Set Permissions**: Configure which file operations the AI can perform
 6. **Start Chatting**: Ask the AI to help you with your files!
@@ -253,51 +271,59 @@ Both built-in file tools and WASM tools can participate in pipe chains. Pipeable
 
 ## AI Providers
 
-Co-do supports four AI providers. Provider SDKs are loaded via dynamic import, so only the selected provider's code is ever fetched by the browser.
+Co-do supports five AI provider integrations. Provider SDKs are loaded via dynamic `import()`, so only the selected provider's code is ever fetched by the browser. Any provider can also be paired with an optional validated custom endpoint origin (`https://` or loopback `http://`).
 
-### Anthropic Claude
-- Claude Opus 4.5
-- Claude Sonnet 4.5
-- Claude 3.5 Sonnet
+### Anthropic (Claude)
+- Claude Sonnet 5.5 (Recommended)
+- Claude Opus 5.5 (Flagship)
+- Claude Opus 5
+- Claude Haiku 5.5 (Fast)
+- Claude Fable 5.2 (Extended)
 
-### OpenAI
-- GPT-5.2
-- GPT-4.1
-- GPT-4.1 Mini
-- o4-mini (Reasoning)
-- o3-mini (Reasoning)
-- GPT-4o (Legacy)
+### OpenAI (GPT)
+- GPT-6.2 Astra (Flagship)
+- GPT-6.2 Sol (Balanced)
+- GPT-6.1 Terra (Visual & Fast)
+- GPT-6 Luna (High Efficiency)
+- GPT-5.4 Turbo (Fast)
+- GPT-5 / GPT-5 Mini / GPT-5 Nano
 
-### Google Gemini
-- Gemini 3 Flash (Preview)
-- Gemini 3 Pro (Preview)
-- Gemini 2.5 Flash
-- Gemini 2.0 Flash (Retiring Soon)
-- Gemini 1.5 Pro (Legacy)
+### Google (Gemini)
+- Gemini 4 Carbon (Flagship)
+- Gemini 4 Hydrogen (Balanced)
+- Gemini 4 Neon (Fast Agents)
+- Gemini 4 Argon (Efficient)
+- Gemini 3.8 Pro / Gemini 3.8 Flash
+- Gemini 3.5 Flash-Lite (Ultra-Fast)
 
 ### OpenRouter
-- Claude Sonnet 4
-- Claude 3.5 Sonnet
-- GPT-4.1
-- GPT-4.1 Mini
-- Gemini 2.5 Flash
-- Llama 4 Maverick
+- Claude Sonnet 5.5 / Claude Opus 5.5 (Anthropic)
+- GPT-6.2 Astra / GPT-6.2 Sol (OpenAI)
+- Gemini 4 Carbon / Gemini 3.8 Flash (Google)
+- DeepSeek V4.1 Flash
+- Llama 4 Scout
+- Qwen 3.8 27B
+
+### OpenAI-Compatible / Local
+Connect to Ollama (`http://localhost:11434/v1`), LM Studio, Cloudflare AI Gateway, or any self-hosted OpenAI-compatible server with preset or custom model IDs:
+- Llama 3.3
+- Qwen 3.8
 - DeepSeek R1
-- Mistral Large
+- GPT-OSS 20B
+- Gemma 4 26B
 
 ## Security
 
 Co-do implements multiple layers of security to keep your data safe:
 
 ### Content Security Policy (CSP)
-- **Dynamic per-request CSP**: Headers are generated based on the selected AI provider cookie, so `connect-src` only includes the active provider's API domain
-- **CSP Violation Monitoring**: Real-time detection of blocked requests via `SecurityPolicyViolationEvent`, `PerformanceObserver` (Resource Timing API), and `ReportingObserver` (Chrome 140+). Violations trigger toast notifications and are logged to the Network & Security panel
-- **Visual Firewall**: Shield icon in the header with a status dot (green = locked to provider, red = no external access) and a violation badge counter. Click to open the full network log with CSP state banner and request history
-- `worker-src 'self'` restricts Worker scripts to same-origin
-- `wasm-unsafe-eval` in `script-src` enables WebAssembly compilation without requiring full `unsafe-eval`
-- Frame ancestors blocked to prevent clickjacking
-- `Cache-Control: no-store` on HTML responses prevents CDN caching of dynamic CSP headers
-- Only the selected provider's SDK chunk is fetched (Vite code-splitting), complementing the CSP
+- **Dynamic per-request CSP**: Generated at the edge by the Cloudflare Worker (`server/main.ts` + `server/csp.ts`) based on the active provider (`co-do-provider` cookie, header, or query parameter) and optional validated custom endpoint (`co-do-endpoint`, restricted to `https://` or loopback `http://`). When no provider is configured, `connect-src` locks down to `'self'` only.
+- **CSP Violation Monitoring**: Real-time detection of blocked requests via `SecurityPolicyViolationEvent`, `PerformanceObserver` (Resource Timing API), and `ReportingObserver` (Chrome 140+). Violations trigger toast notifications and are logged to the Network & Security panel.
+- **Visual Firewall**: Shield icon in the header with a status dot (green = locked to provider, red = no external access) and a violation badge counter. Click to open the full network log with CSP state banner and request history.
+- **Isolated WASM Compilation**: `worker-src 'self'` restricts Worker scripts to same-origin, and `'wasm-unsafe-eval'` is only granted in `script-src` on the WASM worker script itself — never on the main document.
+- **Clickjacking & MIME Protection**: `frame-ancestors 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy`.
+- **Safe Caching for Dynamic CSP**: HTML responses use `Cache-Control: private, no-cache` and `Vary: Cookie` (and the WASM worker script uses `private, max-age=31536000, immutable` with `Vary: Cookie`) so shared caches never serve one user's provider CSP to another.
+- **Per-Provider Code Splitting**: Only the selected provider's SDK chunk is fetched (Vite code-splitting), complementing the dynamic CSP.
 
 ### API Key Security
 - API keys stored in IndexedDB (migrated from localStorage for better isolation)
@@ -337,8 +363,9 @@ For detailed security analysis, see [docs/WASM-SANDBOXING-ANALYSIS.md](docs/WASM
 
 ## Architecture
 
-- **Vite**: Build tool and development server with dynamic CSP plugin and version tracking
-- **TypeScript**: Type-safe code with strict mode (target ES2022)
+- **Cloudflare Workers + Static Assets**: Edge runtime (`server/main.ts`) serving the built Vite app via `env.ASSETS` with dynamic per-request CSP, security headers, `/api/health`, and streaming reassembly for chunked WASM binaries
+- **Vite**: Build tool and development server with dynamic CSP plugin, WASM content-hashing/chunking, and version tracking
+- **TypeScript**: Type-safe code with strict mode (target ES2022) for both browser (`tsconfig.json`) and Worker (`tsconfig.worker.json`)
 - **Vercel AI SDK**: Multi-provider AI integration with streaming and tool calling
 - **File System Access API**: Native file system integration with persistent directory handles
 - **IndexedDB**: Persistent storage for provider configurations, conversations, WASM tools, and directory handles
@@ -406,13 +433,13 @@ Co-do/
 │       ├── worker-types.ts    # Worker message protocol types
 │       └── index.ts           # Public API exports
 ├── server/
-│   ├── main.ts                # Vite server plugins
-│   ├── providers.ts           # Provider registry and cookie parsing
+│   ├── main.ts                # Cloudflare Workers entrypoint (dynamic CSP, headers, chunked WASM, /api/health)
+│   ├── providers.ts           # Provider registry, cookie parsing, and custom endpoint validation
 │   └── csp.ts                 # Dynamic CSP header generation
 ├── tests/
 │   ├── visual/                # Visual regression tests (screenshots)
 │   ├── accessibility/         # WCAG 2.1 Level AA compliance tests
-│   ├── unit/                  # Unit tests (Vitest)
+│   ├── unit/                  # Unit tests (Vitest: Worker, CSP, models/providers, tools)
 │   └── helpers/               # Test utilities and DOM inspector
 ├── docs/
 │   ├── WASM-SANDBOXING-ANALYSIS.md  # Security deep-dive
@@ -433,9 +460,11 @@ Co-do/
 │   ├── README.md              # WASM tools development guide
 │   └── LIBRARIES.md           # Library references
 ├── index.html                 # HTML entry point
-├── vite.config.ts             # Vite config with CSP and version plugins
+├── vite.config.ts             # Vite config with CSP, WASM hashing/chunking, and version plugins
+├── wrangler.jsonc             # Cloudflare Workers & Static Assets configuration (co-do.xyz)
 ├── playwright.config.ts       # Playwright test configuration
-├── tsconfig.json              # TypeScript configuration
+├── tsconfig.json              # Client TypeScript configuration
+├── tsconfig.worker.json       # Cloudflare Worker TypeScript configuration
 └── package.json               # Dependencies and scripts
 ```
 
@@ -443,17 +472,21 @@ Co-do/
 
 ```bash
 npm install                    # Install dependencies
-npm run dev                    # Start development server (port 3000)
+npm run dev                    # Start Vite development server (port 3000)
 npm run build                  # Full build (WASM + TypeScript + Vite)
 npm run build:web-only         # Build without WASM compilation
-npm run preview                # Preview production build
-npm run type-check             # Run TypeScript type checking
+npm run build:cf               # Build for Cloudflare Workers (with >25 MiB asset splitting)
+npm run cf:dev                 # Run locally in Cloudflare Workers runtime (Wrangler)
+npm run cf:deploy              # Build and deploy to Cloudflare Workers (co-do.xyz)
+npx wrangler deploy --dry-run  # Validate Cloudflare Workers bundle without deploying
+npm run preview                # Preview production Vite build
+npm run type-check             # Run TypeScript type checking (client + Worker)
+npm run test:unit              # Run unit tests (Vitest)
+npm run test:unit:watch        # Run unit tests in watch mode
 npm test                       # Run all Playwright tests
 npm run test:visual            # Visual regression tests only
 npm run test:accessibility     # Accessibility tests only
 npm run test:visual:update     # Update visual baseline screenshots
-npm run test:unit              # Run unit tests (Vitest)
-npm run test:unit:watch        # Run unit tests in watch mode
 npm run test:ui                # Interactive Playwright UI mode
 npm run test:debug             # Debug mode with Playwright Inspector
 npm run test:headed            # Run tests with browser visible

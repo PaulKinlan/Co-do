@@ -1,5 +1,0 @@
-{
-  "tasks": {
-    "serve": "deno run --allow-net --allow-read=dist server/main.ts"
-  }
-}

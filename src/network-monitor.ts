@@ -15,6 +15,11 @@ import {
   getProviderCookie,
   PROVIDER_REGISTRY,
 } from './provider-registry';
+import {
+  ENDPOINT_COOKIE_NAME,
+  parseCookies,
+  validateCustomEndpointOrigin,
+} from '../server/providers';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -404,7 +409,16 @@ export class NetworkMonitor {
       return { status: 'restricted', provider: null, domains: [], pendingReload: false };
     }
 
-    const domains = provider.connectSrc.map((src) =>
+    const rawConnectSrc = [...provider.connectSrc];
+    const cookieStr = typeof document !== 'undefined' ? document.cookie : '';
+    const customOrigin = cookieStr
+      ? validateCustomEndpointOrigin(parseCookies(cookieStr)[ENDPOINT_COOKIE_NAME])
+      : null;
+    if (customOrigin && !rawConnectSrc.includes(customOrigin)) {
+      rawConnectSrc.push(customOrigin);
+    }
+
+    const domains = rawConnectSrc.map((src) =>
       src.replace(/^https?:\/\//, ''),
     );
 
@@ -413,8 +427,8 @@ export class NetworkMonitor {
     const entries = this.getEntries();
     const pendingReload = entries.some((e) => {
       if (e.kind !== 'violation') return false;
-      return provider.connectSrc.some((src) => {
-        const host = src.replace(/^https?:\/\//, '').replace(/^\*\./, '');
+      return rawConnectSrc.some((src) => {
+        const host = src.replace(/^https?:\/\//, '').replace(/^\*\./, '').replace(/:\*$/, '');
         return e.blockedUri.includes(host);
       });
     });

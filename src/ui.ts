@@ -17,7 +17,7 @@ import { BUILTIN_TOOLS, getCategoryDisplayName, CATEGORY_DISPLAY_ORDER } from '.
 import { toastManager, showToast } from './toasts';
 import { notificationManager } from './notifications';
 import { ProviderConfig, storageManager, Conversation, StoredMessage, StoredToolActivity, Workspace } from './storage';
-import { setProviderCookie } from './provider-registry';
+import { setProviderCookie, validateCustomEndpointOrigin } from './provider-registry';
 import { networkMonitor, type LogEntry, type NetworkRequest } from './network-monitor';
 import { getWorkspaceIdFromUrl, setWorkspaceIdInUrl, clearWorkspaceIdFromUrl } from './router';
 import { createMarkdownIframe, updateMarkdownIframe, checkContentOverflow } from './markdown';
@@ -47,7 +47,9 @@ export class UIManager {
     fileList: HTMLDivElement;
     promptInput: HTMLTextAreaElement;
     sendBtn: HTMLButtonElement;
+    stopBtn: HTMLButtonElement;
     voiceBtn: HTMLButtonElement;
+    chatPrivacyText: HTMLSpanElement;
     messages: HTMLDivElement;
     chatContainer: HTMLDivElement;
     status: HTMLDivElement;
@@ -75,9 +77,17 @@ export class UIManager {
     providerApiKey: HTMLInputElement;
     providerApiKeyLink: HTMLAnchorElement;
     providerModel: HTMLSelectElement;
+    providerCustomModelGroup: HTMLDivElement;
+    providerCustomModel: HTMLInputElement;
+    providerBaseUrl: HTMLInputElement;
     providerIsDefault: HTMLInputElement;
     providerSaveBtn: HTMLButtonElement;
     providerCancelBtn: HTMLButtonElement;
+    // Header status pill
+    activeProviderPill: HTMLButtonElement;
+    providerStatusDot: HTMLSpanElement;
+    providerStatusLabel: HTMLSpanElement;
+    providerCspBadge: HTMLSpanElement;
     // Conversation tabs elements
     tabsContainer: HTMLDivElement;
     newConversationBtn: HTMLButtonElement;
@@ -183,7 +193,9 @@ export class UIManager {
       fileList: document.getElementById('file-list') as HTMLDivElement,
       promptInput: document.getElementById('prompt-input') as HTMLTextAreaElement,
       sendBtn: document.getElementById('send-btn') as HTMLButtonElement,
+      stopBtn: document.getElementById('stop-btn') as HTMLButtonElement,
       voiceBtn: document.getElementById('voice-btn') as HTMLButtonElement,
+      chatPrivacyText: document.getElementById('chat-privacy-text') as HTMLSpanElement,
       messages: document.getElementById('messages') as HTMLDivElement,
       chatContainer: document.getElementById('chat-container') as HTMLDivElement,
       status: document.getElementById('status') as HTMLDivElement,
@@ -211,9 +223,17 @@ export class UIManager {
       providerApiKey: document.getElementById('provider-api-key') as HTMLInputElement,
       providerApiKeyLink: document.getElementById('provider-api-key-link') as HTMLAnchorElement,
       providerModel: document.getElementById('provider-model') as HTMLSelectElement,
+      providerCustomModelGroup: document.getElementById('provider-custom-model-group') as HTMLDivElement,
+      providerCustomModel: document.getElementById('provider-custom-model') as HTMLInputElement,
+      providerBaseUrl: document.getElementById('provider-base-url') as HTMLInputElement,
       providerIsDefault: document.getElementById('provider-is-default') as HTMLInputElement,
       providerSaveBtn: document.getElementById('provider-save-btn') as HTMLButtonElement,
       providerCancelBtn: document.getElementById('provider-cancel-btn') as HTMLButtonElement,
+      // Header status pill
+      activeProviderPill: document.getElementById('active-provider-pill') as HTMLButtonElement,
+      providerStatusDot: document.getElementById('provider-status-dot') as HTMLSpanElement,
+      providerStatusLabel: document.getElementById('provider-status-label') as HTMLSpanElement,
+      providerCspBadge: document.getElementById('provider-csp-badge') as HTMLSpanElement,
       // Conversation tabs elements
       tabsContainer: document.getElementById('tabs-container') as HTMLDivElement,
       newConversationBtn: document.getElementById('new-conversation-btn') as HTMLButtonElement,
@@ -917,8 +937,13 @@ export class UIManager {
       this.elements.newWorkspaceBtn.addEventListener('click', () => this.handleSelectFolder());
     }
 
-    // Send prompt
+    // Send & stop prompt
     this.elements.sendBtn.addEventListener('click', () => this.handleSendPrompt());
+    this.elements.stopBtn?.addEventListener('click', () => {
+      if (this.currentAbortController) {
+        this.currentAbortController.abort();
+      }
+    });
     this.elements.promptInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
@@ -941,6 +966,10 @@ export class UIManager {
     this.elements.settingsBtn.addEventListener('click', () => {
       this.openModal('settings');
       this.loadProviderConfigurations(true); // Skip reload, just displaying
+    });
+    this.elements.activeProviderPill?.addEventListener('click', () => {
+      this.openModal('settings');
+      this.loadProviderConfigurations(true);
     });
     this.elements.toolsBtn.addEventListener('click', () => this.openModal('tools'));
     this.elements.skillsBtn.addEventListener('click', () => {
@@ -985,12 +1014,17 @@ export class UIManager {
     this.elements.dataShareAccept.addEventListener('click', () => this.handleDataShareAccept());
     this.elements.dataShareCancel.addEventListener('click', () => this.handleDataShareCancel());
 
-    // Handle escape key for mobile sidebar (dialog elements handle their own escape)
+    // Handle escape key for mobile sidebar and active AI generation (dialog elements handle their own escape)
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         // Close mobile sidebar if open
         if (this.elements.sidebar.classList.contains('open')) {
           this.closeMobileSidebar();
+          return;
+        }
+        // Abort active AI generation if no modal is open
+        if (!this.currentOpenModal && this.isProcessing && this.currentAbortController) {
+          this.currentAbortController.abort();
         }
       }
     });
@@ -1005,6 +1039,7 @@ export class UIManager {
     // Provider configuration UI
     this.elements.addProviderBtn.addEventListener('click', () => this.openProviderEditModal());
     this.elements.providerType.addEventListener('change', () => this.updateProviderModelOptions());
+    this.elements.providerModel.addEventListener('change', () => this.handleProviderModelChange());
     this.elements.providerSaveBtn.addEventListener('click', () => this.saveProviderConfiguration());
     this.elements.providerCancelBtn.addEventListener('click', () => this.closeModal(this.elements.providerEditModal));
 
@@ -1111,6 +1146,7 @@ export class UIManager {
   private openMobileSidebar(): void {
     this.elements.sidebar.classList.add('open');
     this.elements.sidebarOverlay.classList.add('active');
+    this.elements.mobileMenuBtn.setAttribute('aria-expanded', 'true');
   }
 
   /**
@@ -1119,6 +1155,7 @@ export class UIManager {
   private closeMobileSidebar(): void {
     this.elements.sidebar.classList.remove('open');
     this.elements.sidebarOverlay.classList.remove('active');
+    this.elements.mobileMenuBtn.setAttribute('aria-expanded', 'false');
   }
 
   /**
@@ -1921,6 +1958,60 @@ export class UIManager {
   }
 
   /**
+   * Update the header active provider/model & CSP status indicator.
+   */
+  private updateActiveProviderIndicator(defaultConfig?: ProviderConfig): void {
+    const pill = this.elements.activeProviderPill;
+    const dot = this.elements.providerStatusDot;
+    const label = this.elements.providerStatusLabel;
+    const cspBadge = this.elements.providerCspBadge;
+    if (!pill || !dot || !label || !cspBadge) return;
+
+    const cspState = networkMonitor.getCspState();
+
+    if (!defaultConfig) {
+      dot.classList.remove('connected', 'pending');
+      label.textContent = 'No provider';
+      cspBadge.textContent = 'Local only';
+      pill.setAttribute('aria-label', 'No AI provider configured, network restricted to local only');
+      if (this.elements.chatPrivacyText) {
+        this.elements.chatPrivacyText.textContent =
+          'No external AI provider active — outbound network is locked to self';
+      }
+      return;
+    }
+
+    const shortModel = defaultConfig.model.includes('/')
+      ? defaultConfig.model.split('/').pop()!
+      : defaultConfig.model;
+    label.textContent = shortModel;
+
+    if (cspState.status === 'locked' && !cspState.pendingReload) {
+      dot.classList.add('connected');
+      dot.classList.remove('pending');
+      cspBadge.textContent = 'CSP locked';
+    } else if (cspState.pendingReload) {
+      dot.classList.remove('connected');
+      dot.classList.add('pending');
+      cspBadge.textContent = 'Reload needed';
+    } else {
+      dot.classList.remove('connected', 'pending');
+      cspBadge.textContent = 'Local only';
+    }
+
+    const domainSummary = cspState.domains.length > 0 ? cspState.domains.join(', ') : 'self only';
+    pill.setAttribute(
+      'aria-label',
+      `Active model ${defaultConfig.model} (${defaultConfig.provider}), CSP ${cspBadge.textContent}: ${domainSummary}`
+    );
+
+    if (this.elements.chatPrivacyText) {
+      this.elements.chatPrivacyText.textContent =
+        `File contents are sent to ${defaultConfig.provider} (${shortModel}) · CSP locked to ${domainSummary}`;
+    }
+  }
+
+  /**
    * Load and display provider configurations
    */
   private async loadProviderConfigurations(isInitialLoad = false): Promise<void> {
@@ -1933,8 +2024,11 @@ export class UIManager {
       // On user-initiated changes, reload if provider changed to get new CSP.
       const defaultConfig = configs.find(c => c.isDefault);
       if (defaultConfig) {
-        setProviderCookie(defaultConfig.provider, isInitialLoad);
+        setProviderCookie(defaultConfig.provider, isInitialLoad, defaultConfig.baseUrl);
       }
+
+      this.updateActiveProviderIndicator(defaultConfig);
+      this.updateNetworkStatusDot();
 
       if (configs.length === 0) {
         this.elements.providersList.innerHTML = `
@@ -1971,14 +2065,17 @@ export class UIManager {
     const providerName = config.provider === 'anthropic' ? 'Anthropic (Claude)' :
                          config.provider === 'openai' ? 'OpenAI (GPT)' :
                          config.provider === 'google' ? 'Google (Gemini)' :
-                         'OpenRouter';
+                         config.provider === 'openrouter' ? 'OpenRouter' :
+                         'OpenAI-Compatible / Local';
 
     // Safely mask API key
     const maskedKey = config.apiKey && config.apiKey.length > 8
       ? `${config.apiKey.substring(0, 8)}...`
       : config.apiKey
         ? '***...'
-        : 'Not set';
+        : config.provider === 'openai-compatible'
+          ? 'Not required (local)'
+          : 'Not set';
 
     // Create structure using DOM methods to prevent XSS
     const header = document.createElement('div');
@@ -2019,6 +2116,14 @@ export class UIManager {
     details.appendChild(providerDetail);
     details.appendChild(modelDetail);
     details.appendChild(keyDetail);
+
+    if (config.baseUrl) {
+      const endpointDetail = document.createElement('div');
+      endpointDetail.className = 'provider-card-detail';
+      endpointDetail.innerHTML = '<strong>Endpoint:</strong> ';
+      endpointDetail.appendChild(document.createTextNode(config.baseUrl));
+      details.appendChild(endpointDetail);
+    }
 
     info.appendChild(nameContainer);
     info.appendChild(details);
@@ -2069,10 +2174,21 @@ export class UIManager {
       this.elements.providerName.value = config.name;
       this.elements.providerType.value = config.provider;
       this.elements.providerApiKey.value = config.apiKey;
+      this.elements.providerBaseUrl.value = config.baseUrl ?? '';
       this.elements.providerIsDefault.checked = config.isDefault;
 
       this.updateProviderModelOptions();
-      this.elements.providerModel.value = config.model;
+      const presetModels = AVAILABLE_MODELS[config.provider] ?? [];
+      const isPreset = presetModels.some((m) => m.id === config.model);
+      if (isPreset) {
+        this.elements.providerModel.value = config.model;
+        this.elements.providerCustomModelGroup.hidden = true;
+        this.elements.providerCustomModel.value = '';
+      } else {
+        this.elements.providerModel.value = '__custom__';
+        this.elements.providerCustomModelGroup.hidden = false;
+        this.elements.providerCustomModel.value = config.model;
+      }
     } else {
       // Add mode
       this.currentEditingProviderId = null;
@@ -2082,6 +2198,9 @@ export class UIManager {
       this.elements.providerName.value = '';
       this.elements.providerType.value = 'anthropic';
       this.elements.providerApiKey.value = '';
+      this.elements.providerBaseUrl.value = '';
+      this.elements.providerCustomModel.value = '';
+      this.elements.providerCustomModelGroup.hidden = true;
 
       // Auto-select as default if this is the first provider
       const existingConfigs = await preferencesManager.getAllProviderConfigs();
@@ -2100,7 +2219,7 @@ export class UIManager {
    */
   private updateProviderModelOptions(): void {
     const provider = this.elements.providerType.value as keyof typeof AVAILABLE_MODELS;
-    const models = AVAILABLE_MODELS[provider];
+    const models = AVAILABLE_MODELS[provider] ?? [];
 
     this.elements.providerModel.innerHTML = '';
     models.forEach((model) => {
@@ -2110,27 +2229,56 @@ export class UIManager {
       this.elements.providerModel.appendChild(option);
     });
 
+    const customOption = document.createElement('option');
+    customOption.value = '__custom__';
+    customOption.textContent = 'Custom model ID...';
+    this.elements.providerModel.appendChild(customOption);
+
     // Explicitly set the first model as selected (don't rely on browser implicit selection)
     if (models.length > 0) {
       this.elements.providerModel.value = models[0]!.id;
+      this.elements.providerCustomModelGroup.hidden = true;
+    } else {
+      this.elements.providerModel.value = '__custom__';
+      this.elements.providerCustomModelGroup.hidden = false;
     }
 
     this.updateProviderApiKeyLink();
   }
 
   /**
+   * Toggle custom model input visibility when model select changes
+   */
+  private handleProviderModelChange(): void {
+    const isCustom = this.elements.providerModel.value === '__custom__';
+    this.elements.providerCustomModelGroup.hidden = !isCustom;
+    if (isCustom) {
+      this.elements.providerCustomModel.focus();
+    }
+  }
+
+  /**
    * Update provider API key link based on selected provider type
    */
   private updateProviderApiKeyLink(): void {
-    const provider = this.elements.providerType.value as 'anthropic' | 'openai' | 'google' | 'openrouter';
-    const apiKeyUrls = {
+    const provider = this.elements.providerType.value as ProviderConfig['provider'];
+    const apiKeyUrls: Record<ProviderConfig['provider'], string> = {
       anthropic: 'https://console.anthropic.com/settings/keys',
       openai: 'https://platform.openai.com/api-keys',
       google: 'https://aistudio.google.com/app/apikey',
       openrouter: 'https://openrouter.ai/keys',
+      'openai-compatible': '',
     };
 
-    this.elements.providerApiKeyLink.href = apiKeyUrls[provider];
+    const url = apiKeyUrls[provider];
+    if (url) {
+      this.elements.providerApiKeyLink.href = url;
+      this.elements.providerApiKeyLink.hidden = false;
+      this.elements.providerApiKey.placeholder = 'Enter your API key';
+    } else {
+      this.elements.providerApiKeyLink.hidden = true;
+      this.elements.providerApiKey.placeholder = 'Optional for local servers (e.g. Ollama)';
+    }
   }
 
   /**
@@ -2138,9 +2286,14 @@ export class UIManager {
    */
   private async saveProviderConfiguration(): Promise<void> {
     const name = this.elements.providerName.value.trim();
-    const provider = this.elements.providerType.value as 'anthropic' | 'openai' | 'google' | 'openrouter';
+    const provider = this.elements.providerType.value as ProviderConfig['provider'];
     const apiKey = this.elements.providerApiKey.value.trim();
-    const model = this.elements.providerModel.value;
+    const selectedModel = this.elements.providerModel.value;
+    const model =
+      selectedModel === '__custom__'
+        ? this.elements.providerCustomModel.value.trim()
+        : selectedModel;
+    const baseUrlRaw = this.elements.providerBaseUrl.value.trim();
     const isDefault = this.elements.providerIsDefault.checked;
 
     // Validation
@@ -2149,14 +2302,23 @@ export class UIManager {
       return;
     }
 
-    if (!apiKey) {
+    if (!apiKey && provider !== 'openai-compatible') {
       showToast('Please enter an API key', 'error');
       return;
     }
 
     if (!model) {
-      showToast('Please select a model', 'error');
+      showToast('Please select or enter a model ID', 'error');
       return;
+    }
+
+    let baseUrl: string | undefined;
+    if (baseUrlRaw) {
+      if (!validateCustomEndpointOrigin(baseUrlRaw)) {
+        showToast('Custom Base URL must be a valid https:// URL or http://localhost URL', 'error');
+        return;
+      }
+      baseUrl = baseUrlRaw;
     }
 
     try {
@@ -2176,6 +2338,7 @@ export class UIManager {
           provider,
           apiKey,
           model,
+          baseUrl,
           isDefault,
         });
         showToast('Provider configuration updated', 'success');
@@ -2186,6 +2349,7 @@ export class UIManager {
           provider,
           apiKey,
           model,
+          baseUrl,
           isDefault,
         });
         showToast('Provider configuration added', 'success');
@@ -2588,9 +2752,12 @@ export class UIManager {
     // Set processing flag immediately to prevent race conditions
     this.isProcessing = true;
 
-    // Disable input while processing
+    // Disable input while processing and show stop button
     this.elements.promptInput.disabled = true;
     this.elements.sendBtn.disabled = true;
+    if (this.elements.stopBtn) {
+      this.elements.stopBtn.hidden = false;
+    }
 
     // Update tab title if this is the first message
     const isFirstMessage = conversation.messages.length === 0;
@@ -2762,6 +2929,9 @@ export class UIManager {
       this.isProcessing = false;
       this.elements.promptInput.disabled = false;
       this.elements.sendBtn.disabled = false;
+      if (this.elements.stopBtn) {
+        this.elements.stopBtn.hidden = true;
+      }
       this.elements.promptInput.focus();
 
       // Clean up permission system — reject any pending requests from this
