@@ -6,6 +6,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.64] - 2026-11-29
+
+### Other
+
+- Merge pull request #202 from PaulKinlan/chore/update-deps-and-weekly-dependabot
+- Update dependencies, adapt Zod v4 schemas, and configure weekly Dependabot
+
+## [0.1.63] - 2026-11-29
+
+### Fixed
+
+- Revert allow-scripts, add DOMParser sanitizer to strip scripts from iframe content
+- Eliminate iframe sandbox script execution errors with CSP defense-in-depth
+
+### Other
+
+- Merge pull request #187 from PaulKinlan/claude/fix-iframe-sandbox-scripts-Cweir
+- Update package-lock.json version
+
 ## [0.1.62] - 2026-02-12
 
 Co-do has added a new automated review feature to help improve code quality. The app can now automatically review pull request comments from bots, detect potential issues, fix true bugs, and respond to each comment with a detailed explanation.
@@ -697,5 +716,9 @@ We've improved our changelog and version tracking to automatically update the ap
 
 [0.1.61]: https://github.com/PaulKinlan/Co-do/compare/v0.1.60......v0.1.61
 
-[Unreleased]: https://github.com/PaulKinlan/Co-do/compare/v0.1.62...HEAD
 [0.1.62]: https://github.com/PaulKinlan/Co-do/compare/v0.1.61......v0.1.62
+
+[0.1.63]: https://github.com/PaulKinlan/Co-do/compare/v0.1.62......v0.1.63
+
+[Unreleased]: https://github.com/PaulKinlan/Co-do/compare/v0.1.64...HEAD
+[0.1.64]: https://github.com/PaulKinlan/Co-do/compare/v0.1.63......v0.1.64

@@ -1,6 +1,6 @@
 {
   "name": "co-do",
-  "version": "0.1.62",
+  "version": "0.1.64",
   "description": "A Cowork-like experience in the browser using the File System Access API",
   "repository": {
     "type": "git",
@@ -38,27 +38,27 @@
   ],
   "license": "MIT",
   "devDependencies": {
-    "@axe-core/playwright": "^4.11.0",
-    "@playwright/test": "^1.57.0",
+    "@axe-core/playwright": "^4.14.0",
+    "@playwright/test": "^1.65.0",
     "@resvg/resvg-js": "^2.6.2",
     "@types/jszip": "^3.4.1",
-    "@types/node": "^25.2.0",
+    "@types/node": "^25.9.9",
     "typescript": "^5.7.2",
-    "vite": "^7.3.1",
-    "vitest": "^4.0.18",
+    "vite": "^7.3.7",
+    "vitest": "^4.1.12",
     "wrangler": "^4.23.0"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^3.0.36",
-    "@ai-sdk/google": "^3.0.20",
-    "@ai-sdk/openai": "^3.0.25",
+    "@ai-sdk/anthropic": "^3.0.140",
+    "@ai-sdk/google": "^3.0.143",
+    "@ai-sdk/openai": "^3.0.139",
     "@ffmpeg/core": "^0.12.10",
     "@ffmpeg/ffmpeg": "^0.12.15",
     "@ffmpeg/util": "^0.12.2",
-    "@openrouter/ai-sdk-provider": "^2.1.1",
-    "ai": "^6.0.69",
-    "jszip": "^3.10.1",
-    "marked": "^17.0.1",
-    "zod": "^3.24.1"
+    "@openrouter/ai-sdk-provider": "^2.10.0",
+    "ai": "^6.0.325",
+    "jszip": "^3.10.2",
+    "marked": "^17.0.6",
+    "zod": "^4.6.7"
   }
 }
