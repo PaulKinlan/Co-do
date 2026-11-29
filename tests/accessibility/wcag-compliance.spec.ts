@@ -484,3 +484,34 @@ test.describe('Accessibility - Status Bar', () => {
     expect(accessibilityScanResults.violations).toEqual([]);
   });
 });
+
+test.describe('Accessibility - Local Folder Search panel', () => {
+  test('Ctrl+K opens an accessible search dialog that closes with Escape', async ({ page }) => {
+    await page.goto('/');
+    // Wait for the app shell (and its keyboard handlers) rather than
+    // networkidle, which a long-lived worker request can hold open.
+    await page.waitForLoadState('load');
+    await expect(page.locator('#prompt-input')).toBeVisible();
+
+    // Sidebar entry point stays hidden until a folder is open.
+    await expect(page.locator('#folder-search-btn')).toBeHidden();
+
+    await page.keyboard.press('Control+k');
+    const dialog = page.locator('#folder-search-dialog');
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toHaveAttribute('aria-labelledby', 'folder-search-title');
+    // Opt-in explainer is shown before the index is enabled.
+    await expect(page.locator('#folder-search-optin')).toBeVisible();
+    await expect(page.locator('#folder-search-status')).toHaveText('Open a folder to search it.');
+
+    const results = await new AxeBuilder({ page })
+      .include('#folder-search-dialog')
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+      .disableRules(['color-contrast'])
+      .analyze();
+    expect(results.violations).toEqual([]);
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  });
+});

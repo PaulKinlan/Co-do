@@ -45,6 +45,11 @@ export default defineConfig({
 
     // Video on failure
     video: 'retain-on-failure',
+
+    // Never prompt for the macOS keychain and never play audio from tests.
+    launchOptions: {
+      args: ['--mute-audio', '--use-mock-keychain', '--password-store=basic'],
+    },
   },
 
   // Configure projects for major browsers

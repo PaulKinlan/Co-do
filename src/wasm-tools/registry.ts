@@ -1053,7 +1053,7 @@ export const BUILTIN_TOOLS: BuiltinToolConfig[] = [
     enabledByDefault: false,
     manifest: createManifest(
       'ffmpeg',
-      'Process video and audio using FFmpeg. Supports transcoding, trimming, format conversion, and many other operations. Prefer inputPath/outputPath to read and write files directly — this avoids sending large base64 data through the conversation.',
+      'Process video and audio using FFmpeg. Supports transcoding, trimming, format conversion, and many other operations. Prefer inputPath/outputPath to read and write files directly — this avoids sending large base64 data through the conversation. Fast path: simple jobs between mp4/m4v/mov/webm/mkv (-ss/-to/-t trims, -c copy remux, -c:v libx264|libx265|libvpx|libvpx-vp9|libaom-av1, -c:a aac|libopus, -an/-vn, -b:v/-b:a, -crf, -r, -vf scale=W:H) run hardware-accelerated via WebCodecs without loading the FFmpeg WASM core; anything else (other filters, -map, gif/mp3/wav output, …) automatically uses FFmpeg.',
       {
         type: 'object',
         properties: {
@@ -1080,6 +1080,11 @@ export const BUILTIN_TOOLS: BuiltinToolConfig[] = [
           outputFilename: {
             type: 'string',
             description: 'Output filename with desired extension (e.g., "output.gif", "output.mp3"). Required when outputPath is not used; automatically derived from outputPath when outputPath is used.',
+          },
+          engine: {
+            type: 'string',
+            enum: ['auto', 'ffmpeg', 'webcodecs'],
+            description: 'Processing engine. "auto" (default) uses the hardware-accelerated WebCodecs fast path when the arguments allow it and falls back to FFmpeg WASM otherwise; "ffmpeg" always uses FFmpeg WASM; "webcodecs" prefers the fast path and reports why if it has to fall back.',
           },
         },
         required: ['args'],

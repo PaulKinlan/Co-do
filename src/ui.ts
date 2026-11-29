@@ -9,7 +9,9 @@ import {
 } from './fileSystem';
 import { preferencesManager, ToolName } from './preferences';
 import { aiManager, AVAILABLE_MODELS } from './ai';
-import { fileTools, setPermissionCallback } from './tools';
+import { fileTools, setPermissionCallback, type PermissionContext } from './tools';
+import { buildDiffPreview, renderDiffPreview } from './diff-preview';
+import { FolderSearchUI } from './folder-search-ui';
 import { toolResultCache } from './toolResultCache';
 import { wasmToolManager, setWasmPermissionCallback } from './wasm-tools';
 import type { StoredWasmTool } from './wasm-tools/types';
@@ -160,6 +162,7 @@ export class UIManager {
   private pendingPermissions: Array<{
     toolName: string;
     args: unknown;
+    context?: PermissionContext;
     resolve: (value: boolean) => void;
   }> = [];
   private permissionBatchTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -293,8 +296,8 @@ export class UIManager {
     });
 
     // Set permission callbacks — both route through the unified queue
-    setPermissionCallback((toolName: ToolName, args: unknown) => {
-      return this.requestToolPermission(toolName, args);
+    setPermissionCallback((toolName: ToolName, args: unknown, context?: PermissionContext) => {
+      return this.requestToolPermission(toolName, args, context);
     });
     setWasmPermissionCallback((toolName: string, args: unknown) => {
       return this.requestToolPermission(toolName, args);
@@ -319,6 +322,18 @@ export class UIManager {
 
     // Initialize network monitor UI (status dot, badge, violation subscription)
     this.initNetworkMonitorUI();
+
+    // Local folder search quick panel (Cmd/Ctrl+K). Picking a result drops a
+    // `path:start-end` reference into the prompt for the user to build on.
+    FolderSearchUI.init({
+      onPick: (hit) => {
+        const input = this.elements.promptInput;
+        const ref = `${hit.path}:${hit.startLine}-${hit.endLine}`;
+        input.value = input.value ? `${input.value.replace(/\s*$/, '')} ${ref} ` : `${ref} `;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.focus();
+      },
+    });
   }
 
   /**
@@ -3377,14 +3392,18 @@ export class UIManager {
    * Session cache: if the user already approved/denied a tool during the
    * current AI response, that decision is reused automatically.
    */
-  private async requestToolPermission(toolName: string, args: unknown): Promise<boolean> {
+  private async requestToolPermission(
+    toolName: string,
+    args: unknown,
+    context?: PermissionContext
+  ): Promise<boolean> {
     // Check session cache first — reuse previous decision from this AI response
     if (this.sessionApprovedTools.has(toolName)) return true;
     if (this.sessionDeniedTools.has(toolName)) return false;
 
     return new Promise((resolve) => {
       // Add to pending permissions queue
-      this.pendingPermissions.push({ toolName, args, resolve });
+      this.pendingPermissions.push({ toolName, args, context, resolve });
 
       // If a dialog is already open, just queue — it will be drained when
       // the current dialog closes.
@@ -3437,6 +3456,34 @@ export class UIManager {
   }
 
   /**
+   * Append a tool call's arguments (and, for write/edit tools, an inline
+   * unified diff of the proposed change) to a permission dialog entry.
+   *
+   * Uses DOM APIs / textContent only — file content is untrusted.
+   */
+  private appendToolCallDetails(container: HTMLElement, args: unknown, context?: PermissionContext): void {
+    const argsPre = document.createElement('pre');
+    argsPre.className = 'tool-call-args';
+    argsPre.textContent = JSON.stringify(args, null, 2);
+
+    if (!context?.diffPreview) {
+      container.appendChild(argsPre);
+      return;
+    }
+
+    container.appendChild(renderDiffPreview(buildDiffPreview(context.diffPreview)));
+
+    // The diff is the primary review surface; keep raw args one click away.
+    const details = document.createElement('details');
+    details.className = 'tool-call-raw-args';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Raw arguments';
+    details.appendChild(summary);
+    details.appendChild(argsPre);
+    container.appendChild(details);
+  }
+
+  /**
    * Show a permission dialog for all pending tool calls.
    *
    * Only one dialog is ever shown at a time (guarded by
@@ -3473,6 +3520,7 @@ export class UIManager {
     type PermissionGroup = {
       toolName: string;
       args: unknown;
+      context?: PermissionContext;
       resolvers: Array<(value: boolean) => void>;
     };
     const groupMap = new Map<string, PermissionGroup>();
@@ -3482,7 +3530,7 @@ export class UIManager {
       if (existing) {
         existing.resolvers.push(p.resolve);
       } else {
-        groupMap.set(key, { toolName: p.toolName, args: p.args, resolvers: [p.resolve] });
+        groupMap.set(key, { toolName: p.toolName, args: p.args, context: p.context, resolvers: [p.resolve] });
       }
     }
     const permissions = [...groupMap.values()];
@@ -3503,6 +3551,7 @@ export class UIManager {
       this.showSinglePermissionDialog({
         toolName: group.toolName,
         args: group.args,
+        context: group.context,
         resolve: (value: boolean) => {
           for (const r of group.resolvers) r(value);
         },
@@ -3552,11 +3601,8 @@ export class UIManager {
       const toolName = document.createElement('div');
       toolName.className = 'tool-call-name';
       toolName.textContent = p.toolName;
-      const toolArgs = document.createElement('pre');
-      toolArgs.className = 'tool-call-args';
-      toolArgs.textContent = JSON.stringify(p.args, null, 2);
       toolCall.appendChild(toolName);
-      toolCall.appendChild(toolArgs);
+      this.appendToolCallDetails(toolCall, p.args, p.context);
 
       item.appendChild(label);
       item.appendChild(toolCall);
@@ -3684,8 +3730,13 @@ export class UIManager {
   /**
    * Show a single permission dialog (for single requests or single-item batches).
    */
-  private showSinglePermissionDialog(permission: { toolName: string; args: unknown; resolve: (value: boolean) => void }): void {
-    const { toolName, args, resolve } = permission;
+  private showSinglePermissionDialog(permission: {
+    toolName: string;
+    args: unknown;
+    context?: PermissionContext;
+    resolve: (value: boolean) => void;
+  }): void {
+    const { toolName, args, context, resolve } = permission;
 
     // Create native dialog element with safe DOM methods to prevent XSS
     const dialog = document.createElement('dialog');
@@ -3702,11 +3753,8 @@ export class UIManager {
     const toolNameDiv = document.createElement('div');
     toolNameDiv.className = 'tool-call-name';
     toolNameDiv.textContent = toolName;
-    const toolArgsDiv = document.createElement('pre');
-    toolArgsDiv.className = 'tool-call-args';
-    toolArgsDiv.textContent = JSON.stringify(args, null, 2);
     toolCallDiv.appendChild(toolNameDiv);
-    toolCallDiv.appendChild(toolArgsDiv);
+    this.appendToolCallDetails(toolCallDiv, args, context);
 
     const p2 = document.createElement('p');
     p2.textContent = 'Do you want to allow this action?';

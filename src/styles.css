@@ -3884,3 +3884,329 @@ dialog.permission-dialog[open] {
     scroll-behavior: auto !important;
   }
 }
+
+/* ==========================================================================
+   Inline unified diff preview (permission approval dialog)
+   Colors chosen for WCAG AA contrast in both light and dark schemes.
+   ========================================================================== */
+:root {
+  --diff-add-bg: #E6F4EA;
+  --diff-add-sign: #1B5E20;
+  --diff-remove-bg: #FDECEA;
+  --diff-remove-sign: #B71C1C;
+  --diff-hunk-bg: #EEF3F8;
+  --diff-hunk-text: #2F4A63;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --diff-add-bg: #1E3A23;
+    --diff-add-sign: #81C784;
+    --diff-remove-bg: #4A1F1F;
+    --diff-remove-sign: #EF9A9A;
+    --diff-hunk-bg: #23303D;
+    --diff-hunk-text: #B3CDE6;
+  }
+}
+
+dialog.permission-dialog:has(.diff-preview) {
+  max-width: min(880px, 95vw);
+  overflow-y: auto;
+}
+
+.diff-preview {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  margin: var(--spacing-sm) 0;
+  background: var(--color-surface);
+  overflow: hidden;
+}
+
+.diff-preview-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-xs) var(--spacing-sm);
+  background: var(--color-bg);
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.8125rem;
+}
+
+.diff-preview-path {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+  color: var(--color-text-primary);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.diff-preview-badge {
+  padding: 0 var(--spacing-xs);
+  border-radius: var(--radius-sm);
+  background: var(--diff-add-bg);
+  color: var(--diff-add-sign);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.diff-preview-stats {
+  margin-inline-start: auto;
+  display: inline-flex;
+  gap: var(--spacing-sm);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+  font-weight: 600;
+}
+
+.diff-stat-add { color: var(--diff-add-sign); }
+.diff-stat-remove { color: var(--diff-remove-sign); }
+
+.diff-preview-body {
+  max-height: 320px;
+  overflow: auto;
+}
+
+.diff-preview-body:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.diff-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--color-text-primary);
+}
+
+.diff-table td {
+  padding: 0 var(--spacing-xs);
+  vertical-align: top;
+}
+
+.diff-ln {
+  width: 1%;
+  min-width: 3ch;
+  text-align: end;
+  color: var(--color-text-tertiary);
+  user-select: none;
+  white-space: nowrap;
+}
+
+.diff-sign {
+  width: 1%;
+  user-select: none;
+  font-weight: 700;
+}
+
+.diff-code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff-add { background: var(--diff-add-bg); }
+.diff-add .diff-sign { color: var(--diff-add-sign); }
+.diff-remove { background: var(--diff-remove-bg); }
+.diff-remove .diff-sign { color: var(--diff-remove-sign); }
+
+.diff-hunk-header {
+  background: var(--diff-hunk-bg);
+  color: var(--diff-hunk-text);
+  padding: 2px var(--spacing-sm) !important;
+}
+
+.permission-dialog .diff-preview-note,
+.diff-preview-note {
+  margin: 0;
+  padding: var(--spacing-xs) var(--spacing-sm);
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+}
+
+.tool-call-raw-args {
+  margin-top: var(--spacing-xs);
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+}
+
+.tool-call-raw-args > summary {
+  cursor: pointer;
+  padding: var(--spacing-xs) 0;
+}
+
+@media (forced-colors: active) {
+  .diff-add .diff-sign,
+  .diff-remove .diff-sign {
+    color: CanvasText;
+  }
+  .diff-hunk-header {
+    border-block: 1px solid CanvasText;
+  }
+}
+
+/* ==========================================================================
+   Local Folder Search (Cmd/Ctrl+K quick panel)
+   ========================================================================== */
+.folder-search-btn {
+  margin-bottom: var(--spacing-sm);
+  font-size: 0.875rem;
+}
+
+/* Only offer search once a folder is open (file list populated). */
+.sidebar-section:has(#file-list:empty) .folder-search-btn {
+  display: none;
+}
+
+.folder-search-kbd {
+  margin-inline-start: auto;
+  padding: 0 var(--spacing-xs);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+}
+
+dialog.folder-search-dialog {
+  border: none;
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-xl);
+  width: min(720px, 94vw);
+  max-height: min(640px, 86vh);
+  margin: 10vh auto auto;
+  padding: 0;
+}
+
+dialog.folder-search-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(2px);
+}
+
+.folder-search-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-sm);
+  padding: var(--spacing-md) var(--spacing-lg) var(--spacing-md);
+  max-height: inherit;
+}
+
+.folder-search-header {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.folder-search-header h2 {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.folder-search-privacy {
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+}
+
+.folder-search-header .modal-close {
+  margin-inline-start: auto;
+}
+
+.folder-search-optin {
+  padding: var(--spacing-sm) var(--spacing-md);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  font-size: 0.875rem;
+  color: var(--color-text-secondary);
+}
+
+.folder-search-optin p {
+  margin-bottom: var(--spacing-sm);
+}
+
+.folder-search-optin[hidden] {
+  display: none;
+}
+
+.folder-search-input {
+  width: 100%;
+}
+
+.folder-search-results {
+  list-style: none;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.folder-search-result {
+  padding: var(--spacing-xs) var(--spacing-sm);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.folder-search-result:hover,
+.folder-search-result[aria-selected='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-bg);
+}
+
+.folder-search-result-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--spacing-sm);
+  font-size: 0.8125rem;
+}
+
+.folder-search-result-path {
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.folder-search-result-lines,
+.folder-search-result-score {
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.folder-search-result-score {
+  margin-inline-start: auto;
+}
+
+.folder-search-result-snippet {
+  margin: 2px 0 0;
+  font-size: 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--color-text-secondary);
+  max-height: 4.5em;
+  overflow: hidden;
+}
+
+.folder-search-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-sm);
+}
+
+.folder-search-status {
+  font-size: 0.8125rem;
+  color: var(--color-text-secondary);
+  flex: 1 1 auto;
+}
+
+.folder-search-actions {
+  display: flex;
+  gap: var(--spacing-sm);
+}
+
+.folder-search-actions [hidden] {
+  display: none;
+}

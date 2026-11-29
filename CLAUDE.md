@@ -49,7 +49,11 @@ Co-do/
 │   ├── main.ts               # Entry point, PWA init, version checking
 │   ├── ui.ts                  # UI manager, event handlers, conversations, permissions UI
 │   ├── ai.ts                  # AI SDK integration (streaming, multi-provider, dynamic import)
-│   ├── tools.ts               # 20 file operation tools + pipe command
+│   ├── tools.ts               # 21 built-in tools + pipe command (incl. search_folder_semantic)
+│   ├── file-edits.ts          # Pure edit application shared by edit_file + diff preview
+│   ├── diff-preview.ts        # Inline unified diff model + XSS-safe DOM renderer (approval dialog)
+│   ├── folder-search-ui.ts    # Ctrl/⌘+K Local Folder Search panel
+│   ├── folder-search/         # Opt-in on-device index (embedding, vector-store, folder-index, service)
 │   ├── pipeable.ts            # Self-registering pipeable command registry
 │   ├── fileSystem.ts          # File System Access API wrapper with caching
 │   ├── preferences.ts         # Tool permissions (ToolName type, permission levels)
@@ -102,7 +106,7 @@ Co-do/
 
 **Dev:** Vite ^6.0.7, TypeScript ^5.7.2 (strict, ES2022), Playwright ^1.57.0, Vitest ^4.0.18, @axe-core/playwright ^4.11.0.
 
-**Key tech:** File System Access API, WebAssembly + WASI (41 built-in tools in Workers), IndexedDB (primary storage), localStorage (preferences), dynamic ES Module imports, View Transitions API, Web Speech API. AI uses `stepCountIs(10)` step limits.
+**Key tech:** File System Access API, WebAssembly + WASI (41 built-in tools in Workers), IndexedDB (primary storage), localStorage (preferences), dynamic ES Module imports, View Transitions API, Web Speech API, WebCodecs + mediabunny (ffmpeg fast path, `src/wasm-tools/adapters/webcodecs-fast-path.ts`). AI uses `stepCountIs(10)` step limits.
 
 ## Architecture Guidelines
 
@@ -116,7 +120,7 @@ Co-do/
    - Add tool name to `ToolName` type in `src/preferences.ts`
    - Add default permission in `DEFAULT_PERMISSIONS` in `src/preferences.ts`
    - Add permission UI element in `index.html` inside `#tool-permissions`
-   - Use `checkPermission()` in the tool's execute function
+   - Use `checkPermission()` in the tool's execute function. Tools that modify file contents should pass a context provider returning `{ diffPreview: { path, before, after } }` so the approval dialog renders an inline diff (never build dialog content with `innerHTML`)
 
 5. **Adding Pipeable Commands**: Import `registerPipeable` from `src/pipeable.ts`, call at module evaluation time. The pipe tool discovers registered commands automatically.
 

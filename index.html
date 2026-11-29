@@ -115,6 +115,14 @@
 
         <div class="sidebar-section">
           <h2 class="sidebar-title">Files</h2>
+          <button id="folder-search-btn" type="button" class="sidebar-btn folder-search-btn" aria-keyshortcuts="Control+K Meta+K" title="Search this folder (Ctrl/⌘+K)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            Search folder
+            <kbd class="folder-search-kbd" aria-hidden="true">⌘K</kbd>
+          </button>
           <div id="file-list" class="file-list"></div>
         </div>
       </aside>
@@ -183,6 +191,35 @@
         </div>
       </div>
     </main>
+
+    <!-- Local Folder Search (Cmd/Ctrl+K) -->
+    <dialog id="folder-search-dialog" class="folder-search-dialog" aria-labelledby="folder-search-title">
+      <div class="folder-search-content">
+        <div class="folder-search-header">
+          <h2 id="folder-search-title">Search folder</h2>
+          <span class="folder-search-privacy">On-device index · nothing uploaded</span>
+          <button id="folder-search-close" type="button" class="modal-close" aria-label="Close search">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <div id="folder-search-optin" class="folder-search-optin">
+          <p>Local Folder Search builds a private semantic + keyword index of this folder's text files in your browser's IndexedDB. No model download and no uploads; the AI can query it via the <code>search_folder_semantic</code> tool (subject to your tool permissions).</p>
+          <button id="folder-search-enable-btn" type="button" class="primary-btn">Enable local index</button>
+        </div>
+        <input id="folder-search-input" type="search" class="form-input folder-search-input" placeholder="Search by meaning or keyword, e.g. &quot;where are API keys stored&quot;" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="folder-search-results" aria-autocomplete="list" aria-label="Search query">
+        <ol id="folder-search-results" class="folder-search-results" role="listbox" aria-label="Search results"></ol>
+        <div class="folder-search-footer">
+          <p id="folder-search-status" class="folder-search-status" role="status" aria-live="polite"></p>
+          <div class="folder-search-actions">
+            <button id="folder-search-rebuild-btn" type="button" class="secondary-btn" hidden>Rebuild index</button>
+            <button id="folder-search-clear-btn" type="button" class="secondary-btn" hidden>Delete index &amp; disable</button>
+          </div>
+        </div>
+      </div>
+    </dialog>
 
     <!-- Settings Modal -->
     <dialog id="settings-modal" class="modal" aria-labelledby="settings-modal-title">
@@ -544,6 +581,26 @@
                 <div class="permission-item">
                   <label class="tool-name" for="perm-import_skill">Import Skill</label>
                   <select id="perm-import_skill" class="permission-select" data-tool="import_skill">
+                    <option value="always">Always Allow</option>
+                    <option value="ask" selected>Ask Each Time</option>
+                    <option value="never">Never Allow</option>
+                  </select>
+                </div>
+              </div>
+            </details>
+
+            <!-- Local Search Group -->
+            <details class="permission-group" data-group="local-search">
+              <summary class="permission-group-header">
+                <svg class="permission-group-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="9 18 15 12 9 6"></polyline>
+                </svg>
+                <span>Local Search</span>
+              </summary>
+              <div class="permission-group-content">
+                <div class="permission-item">
+                  <label class="tool-name" for="perm-search_folder_semantic">Semantic Folder Search</label>
+                  <select id="perm-search_folder_semantic" class="permission-select" data-tool="search_folder_semantic">
                     <option value="always">Always Allow</option>
                     <option value="ask" selected>Ask Each Time</option>
                     <option value="never">Never Allow</option>

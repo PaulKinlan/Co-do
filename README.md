@@ -1,6 +1,50 @@
 # Co-do
 
-An AI-powered file system manager built with the File System Access API, hosted on Cloudflare Workers at **[https://co-do.xyz](https://co-do.xyz)**. Co-do lets you select a folder on your local machine and use AI to perform operations on the files within.
+**An AI file manager that runs entirely in your browser.** Pick a local folder, connect the AI provider of your choice, and let the agent read, search, edit and transform your files — with every action gated by permissions you control. Live at **[co-do.xyz](https://co-do.xyz)** (Cloudflare Workers).
+
+## Quickstart
+
+```bash
+git clone https://github.com/PaulKinlan/Co-do && cd Co-do
+npm install
+npm run dev            # http://localhost:3000
+```
+
+1. Open Co-do in Chrome/Edge, click **AI Provider** and add an API key (or a local Ollama / LM Studio endpoint).
+2. Click **Select Folder** and grant access to a directory.
+3. Ask for something: *"Find where API keys are stored and add a comment explaining it"*.
+4. Review the **inline diff** in the approval dialog and approve or deny.
+5. Press **Ctrl/⌘ + K** to search the folder locally (opt-in, on-device index).
+
+## Highlights
+
+- **Bring your own model** — Anthropic, OpenAI, Google, OpenRouter, or any OpenAI-compatible / local endpoint. Provider SDKs are code-split and the CSP is locked to the active provider.
+- **Inline diff approval** — `write_file`, `create_file` and `edit_file` show a unified before/after diff (line numbers, +/− stats, new-file badge) right inside the "Ask Before Execute" dialog, rendered with DOM/`textContent` only (no `innerHTML`) and WCAG-AA colours in light and dark mode.
+- **Local Folder Search** — opt-in, 100% client-side semantic + keyword index of the opened folder stored in IndexedDB. Zero uploads, zero model download (deterministic hashed TF + trigram embeddings behind a pluggable provider). Available as a **Ctrl/⌘+K** quick panel and as the permission-gated `search_folder_semantic` agent tool. → [docs/local-folder-search.md](docs/local-folder-search.md)
+- **WebCodecs media fast path** — common `ffmpeg` trim / remux / transcode / scale jobs between MP4, MOV, WebM and MKV run hardware-accelerated through WebCodecs + [mediabunny](https://mediabunny.dev) without instantiating the ~31 MB FFmpeg WASM core; anything else falls back to FFmpeg automatically. → [docs/webcodecs-fast-path.md](docs/webcodecs-fast-path.md)
+- **41 sandboxed WebAssembly tools** — text, data, crypto, code, compression, SQLite and media tools running in isolated Web Workers, chainable with the Unix-style `pipe` tool. Upload your own WASI tools as ZIPs.
+- **Private by design** — files and keys stay in the browser; only the AI provider you chose is reachable (dynamic per-request CSP with a visual firewall). Installable PWA with offline support.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  User(["User"]) --> UI["UI (ui.ts)<br/>chat · Ctrl/⌘K search · approval dialog"]
+  UI --> AI["AI SDK streamText<br/>(code-split provider)"]
+  AI -->|tool calls| Perm{"Permission check<br/>always / ask / never"}
+  Perm -->|ask| Dialog["Approval dialog<br/>+ inline unified diff"]
+  Perm --> FS["File tools<br/>File System Access API"]
+  Perm --> Search["search_folder_semantic"]
+  Perm --> WASM["WASM tools<br/>(Web Workers)"]
+  Search --> Index[("Local vector index<br/>IndexedDB")]
+  WASM --> Media{"ffmpeg args<br/>fast-path planner"}
+  Media -->|supported| WC["WebCodecs + mediabunny"]
+  Media -->|fallback| FF["FFmpeg WASM"]
+  AI <-->|HTTPS, CSP-locked| Provider[("AI provider")]
+  Edge["Cloudflare Worker<br/>dynamic CSP + assets"] -.serves.-> UI
+```
+
+More detail: [Security](#security) · [docs/WASM-SANDBOXING-ANALYSIS.md](docs/WASM-SANDBOXING-ANALYSIS.md) · [docs/worker-csp-isolation.md](docs/worker-csp-isolation.md) · [docs/models-csp-report.md](docs/models-csp-report.md) · [docs/WASM-TOOLS-PLAN.md](docs/WASM-TOOLS-PLAN.md) · [PWA-SETUP.md](PWA-SETUP.md)
 
 ## Features
 
@@ -11,6 +55,8 @@ An AI-powered file system manager built with the File System Access API, hosted 
 - **Multi-Provider Support**: Configure multiple AI providers and switch between them seamlessly, including custom API base URLs and custom model IDs
 - **Real-time Streaming**: AI responses stream in real-time as they're generated
 - **Granular Permissions**: Control which operations the AI can perform (always allow, ask, or never allow)
+- **Inline Diff Approval**: See exactly which lines a write/edit will add or remove before approving it
+- **Local Folder Search**: Opt-in on-device semantic + keyword search (Ctrl/⌘+K and `search_folder_semantic`)
 - **Client-Side Only**: Your API key and files never leave your browser (except for AI model API calls)
 - **Multi-Conversation**: Maintain multiple concurrent conversations with persistent history stored in IndexedDB
 - **41 Built-in WebAssembly Tools**: Text processing, crypto, data format conversion, code minification, media processing, and more — all running sandboxed in Web Workers
@@ -32,11 +78,12 @@ An AI-powered file system manager built with the File System Access API, hosted 
 - **Markdown Sandboxing**: AI responses are rendered inside sandboxed `<iframe>` elements to prevent XSS
 - **API Key Security**: Keys are stored in browser IndexedDB and only transmitted to the selected AI provider — no server-side storage
 - **Permission Controls**: Granular per-tool permission levels (always/ask/never) for both file operations and WASM tools
-- **Ask Before Execute**: Destructive operations can require explicit user approval
+- **Ask Before Execute**: Destructive operations can require explicit user approval, with an XSS-safe inline unified diff for file writes and edits
 
 ### UI Features
 
 - **Voice Input**: Real-time voice transcription using Web Speech API — click the microphone button to dictate prompts
+- **Quick Search (Ctrl/⌘+K)**: Keyboard-driven local folder search panel; picking a result inserts a `path:start-end` reference into the prompt
 - **Dark Mode Support**: Automatic theme switching based on system preferences
 - **Responsive Design**: Works on desktop, tablet, and mobile devices
 - **Toast Notifications**: Non-intrusive feedback for operations
@@ -68,12 +115,6 @@ The voice transcription feature uses the Web Speech API (Speech Recognition), wh
 If your browser doesn't support voice recognition, the microphone button will be automatically hidden.
 
 ## Getting Started
-
-### Installation
-
-```bash
-npm install
-```
 
 ### Development
 
@@ -150,18 +191,20 @@ For detailed PWA setup instructions, see [PWA-SETUP.md](PWA-SETUP.md).
 - "Search for 'TODO' in all files"
 - "Create a new directory called 'backup'"
 - "Show me the directory structure as a tree"
+- "Where do we handle authentication? Use the local folder search"
+- "Trim video.mp4 to the first 10 seconds and save it as clip.webm"
 
 ## Available Tools
 
-### File Operation Tools (20 tools)
+### File Operation Tools (21 tools)
 
 The AI has access to these file operations, each with configurable permissions:
 
 #### Basic File Operations
 - **open_file**: Open and read file contents
-- **create_file**: Create a new file with content
-- **write_file**: Write or update file contents (full overwrite)
-- **edit_file**: Efficiently edit a file using search/replace or line-based operations (shows a unified diff of changes)
+- **create_file**: Create a new file with content (approval dialog previews it as a new-file diff)
+- **write_file**: Write or update file contents (full overwrite; approval dialog shows a before/after diff)
+- **edit_file**: Efficiently edit a file using search/replace or line-based operations (approval dialog previews the exact unified diff before anything is written)
 - **rename_file**: Rename a file
 - **move_file**: Move a file to a different location
 - **delete_file**: Delete a file (use with caution!)
@@ -177,6 +220,9 @@ The AI has access to these file operations, each with configurable permissions:
 - **head_file**: Read the first N lines of a file
 - **tail_file**: Read the last N lines of a file
 - **get_file_metadata**: Get file size, type, and last modified date
+
+#### Search
+- **search_folder_semantic**: Opt-in, on-device semantic + keyword search over the opened folder (returns paths, line ranges and snippets). See [docs/local-folder-search.md](docs/local-folder-search.md)
 
 #### Text Processing & Pipe Tools
 - **grep**: Search for text patterns in files (supports case-insensitive search)
@@ -244,7 +290,7 @@ Co-do ships with 41 WASM tools compiled to WebAssembly and executed in sandboxed
 - **sqlite3**: Execute SQL queries on in-memory SQLite databases
 
 #### Media Processing (1 tool)
-- **ffmpeg**: Process audio and video — transcoding, trimming, format conversion, and more (downloaded on demand, ~31 MB)
+- **ffmpeg**: Process audio and video — transcoding, trimming, format conversion, and more (downloaded on demand, ~31 MB). Supported MP4/MOV/WebM/MKV trim, remux, transcode and scale jobs take a hardware-accelerated **WebCodecs + mediabunny fast path** that skips loading the FFmpeg WASM core; pass `engine: "ffmpeg"` to force FFmpeg. See [docs/webcodecs-fast-path.md](docs/webcodecs-fast-path.md)
 
 #### Custom WASM Tools
 
@@ -332,7 +378,8 @@ Co-do implements multiple layers of security to keep your data safe:
 - Multiple provider configurations supported, each stored independently
 
 ### Permission Controls
-- Granular control over 20 file operations (always/ask/never)
+- Granular control over 21 built-in tools (always/ask/never)
+- Write/create/edit approvals include an inline unified diff (DOM + `textContent` only, so file content can never become markup)
 - Separate permission levels for each WASM custom tool
 - Batch permission dialog with 50ms debounce for multi-tool operations
 - Destructive operations default to "ask" for explicit approval
@@ -375,6 +422,8 @@ For detailed security analysis, see [docs/WASM-SANDBOXING-ANALYSIS.md](docs/WASM
 - **Modern CSS**: CSS custom properties for dark mode theming, no frameworks
 - **View Transitions API**: Smooth UI state transitions
 - **Web Speech API**: Voice input transcription
+- **WebCodecs + mediabunny**: Hardware-accelerated media fast path ahead of FFmpeg WASM
+- **Local vector index**: `idb-vector`-style cosine store over IndexedDB for opt-in folder search
 - **Dynamic Code Splitting**: Per-provider SDK chunks loaded on demand
 
 ### Data Flow
@@ -389,12 +438,14 @@ User Input → AI (streamText with tools) → Tool Execution → Streaming Respo
 
 ### IndexedDB Stores
 
-Co-do uses IndexedDB (database: `co-do-db`, version 5) with five object stores:
+Co-do uses IndexedDB (database: `co-do-db`, version 7) with these object stores:
 - **provider-configs**: AI provider API keys and model selections (supports multiple configs)
 - **workspaces**: Bookmarkable workspace entries, each linking a UUID to a `FileSystemDirectoryHandle`
 - **directory-handles**: Legacy store (migrated to workspaces in v5)
 - **conversations**: Chat history with tool activity records, scoped to workspaces via `workspaceId`
 - **wasm-tools**: Installed WASM tool binaries and manifests
+- **skills**: Skill metadata index (v6)
+- **folder-index**: Opt-in Local Folder Search chunks + embeddings, scoped per workspace (v7)
 
 ## Development
 
@@ -406,7 +457,11 @@ Co-do/
 │   ├── main.ts               # Entry point, PWA init, version checking
 │   ├── ui.ts                  # UI manager, event handlers, conversations
 │   ├── ai.ts                  # AI SDK integration (streaming, multi-provider)
-│   ├── tools.ts               # 20 file operation tools + pipe command
+│   ├── tools.ts               # 21 built-in tools + pipe command
+│   ├── file-edits.ts          # Pure edit application (shared by edit_file + diff preview)
+│   ├── diff-preview.ts        # Inline unified diff model + XSS-safe DOM renderer
+│   ├── folder-search-ui.ts    # Ctrl/⌘+K Local Folder Search panel
+│   ├── folder-search/         # On-device index: embedding, vector store, indexer, service
 │   ├── pipeable.ts            # Self-registering pipeable command registry
 │   ├── fileSystem.ts          # File System Access API wrapper
 │   ├── preferences.ts         # Tool permissions and user settings
@@ -425,6 +480,7 @@ Co-do/
 │       ├── manager.ts         # Central tool orchestrator
 │       ├── runtime.ts         # WASI runtime (main-thread fallback)
 │       ├── wasm-worker.ts     # Worker-based WASM runtime
+│       ├── adapters/          # ffmpeg adapter + WebCodecs/mediabunny fast path
 │       ├── worker-manager.ts  # Worker lifecycle and pooling
 │       ├── vfs.ts             # Virtual file system for WASM
 │       ├── loader.ts          # ZIP package loader and validator
@@ -442,6 +498,8 @@ Co-do/
 │   ├── unit/                  # Unit tests (Vitest: Worker, CSP, models/providers, tools)
 │   └── helpers/               # Test utilities and DOM inspector
 ├── docs/
+│   ├── local-folder-search.md      # On-device semantic search design
+│   ├── webcodecs-fast-path.md      # WebCodecs + mediabunny media fast path
 │   ├── WASM-SANDBOXING-ANALYSIS.md  # Security deep-dive
 │   ├── WASM-TOOLS-PLAN.md          # Implementation architecture
 │   ├── WASM-TOOLS-LIST.md          # Catalog of 80+ potential WASM tools

@@ -18,7 +18,7 @@ export interface ProviderConfig {
 import type { StoredWasmTool } from './wasm-tools/types';
 
 const DB_NAME = 'co-do-db';
-const DB_VERSION = 6;
+const DB_VERSION = 7;
 const STORE_NAME = 'provider-configs';
 const DIRECTORY_STORE_NAME = 'directory-handles';
 const DIRECTORY_HANDLE_KEY = 'current-directory';
@@ -26,6 +26,7 @@ const CONVERSATIONS_STORE_NAME = 'conversations';
 const WASM_TOOLS_STORE_NAME = 'wasm-tools';
 const WORKSPACES_STORE_NAME = 'workspaces';
 const SKILLS_STORE_NAME = 'skills';
+const FOLDER_INDEX_STORE_NAME = 'folder-index';
 
 /**
  * Skill metadata stored in IndexedDB for fast discovery.
@@ -44,6 +45,15 @@ export interface SkillMetadata {
   model?: string;
   argumentHint?: string;
   indexedAt: number;
+}
+
+/**
+ * Opaque record stored in the local folder search index.
+ */
+export interface FolderIndexRecord {
+  id: string;
+  scope: string;
+  [key: string]: unknown;
 }
 
 /**
@@ -151,6 +161,12 @@ export class StorageManager {
           const store = db.createObjectStore(SKILLS_STORE_NAME, { keyPath: 'name' });
           store.createIndex('sourcePath', 'sourcePath', { unique: false });
           store.createIndex('indexedAt', 'indexedAt', { unique: false });
+        }
+
+        // v7: Opt-in local folder search (client-side vector index)
+        if (!db.objectStoreNames.contains(FOLDER_INDEX_STORE_NAME)) {
+          const store = db.createObjectStore(FOLDER_INDEX_STORE_NAME, { keyPath: 'id' });
+          store.createIndex('scope', 'scope', { unique: false });
         }
 
         // Add workspaceId index to conversations (fresh install and upgrade)
@@ -989,6 +1005,84 @@ export class StorageManager {
 
       request.onsuccess = () => resolve();
       request.onerror = () => reject(new Error('Failed to clear skills'));
+    });
+  }
+
+  // ==========================================================================
+  // Local Folder Search Index Methods
+  //
+  // Records are opaque to the storage layer: `{ id, scope, ...payload }`.
+  // `scope` identifies the workspace/folder the record belongs to.
+  // ==========================================================================
+
+  /**
+   * Insert or replace many folder-index records in a single transaction.
+   */
+  async putFolderIndexRecords(records: FolderIndexRecord[]): Promise<void> {
+    if (records.length === 0) return;
+    const db = this.ensureDB();
+
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction([FOLDER_INDEX_STORE_NAME], 'readwrite');
+      const store = transaction.objectStore(FOLDER_INDEX_STORE_NAME);
+      for (const record of records) store.put(record);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(new Error('Failed to save folder index records'));
+      transaction.onabort = () => reject(new Error('Folder index write aborted'));
+    });
+  }
+
+  /**
+   * Get all folder-index records for a scope.
+   */
+  async getFolderIndexRecords(scope: string): Promise<FolderIndexRecord[]> {
+    const db = this.ensureDB();
+
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction([FOLDER_INDEX_STORE_NAME], 'readonly');
+      const index = transaction.objectStore(FOLDER_INDEX_STORE_NAME).index('scope');
+      const request = index.getAll(IDBKeyRange.only(scope));
+      request.onsuccess = () => resolve(request.result as FolderIndexRecord[]);
+      request.onerror = () => reject(new Error('Failed to read folder index'));
+    });
+  }
+
+  /**
+   * Delete folder-index records by id.
+   */
+  async deleteFolderIndexRecords(ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const db = this.ensureDB();
+
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction([FOLDER_INDEX_STORE_NAME], 'readwrite');
+      const store = transaction.objectStore(FOLDER_INDEX_STORE_NAME);
+      for (const id of ids) store.delete(id);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(new Error('Failed to delete folder index records'));
+    });
+  }
+
+  /**
+   * Delete every folder-index record for a scope.
+   */
+  async clearFolderIndex(scope: string): Promise<void> {
+    const db = this.ensureDB();
+
+    return new Promise((resolve, reject) => {
+      const transaction = db.transaction([FOLDER_INDEX_STORE_NAME], 'readwrite');
+      const index = transaction.objectStore(FOLDER_INDEX_STORE_NAME).index('scope');
+      const request = index.openKeyCursor(IDBKeyRange.only(scope));
+      const store = transaction.objectStore(FOLDER_INDEX_STORE_NAME);
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (cursor) {
+          store.delete(cursor.primaryKey);
+          cursor.continue();
+        }
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(new Error('Failed to clear folder index'));
     });
   }
 }
