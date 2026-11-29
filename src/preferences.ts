@@ -44,7 +44,8 @@ export type ToolName =
   | 'make_skill'
   | 'run_skill'
   | 'list_skills'
-  | 'import_skill';
+  | 'import_skill'
+  | 'search_folder_semantic';
 
 export interface ToolPermissions {
   open_file: PermissionLevel;
@@ -71,6 +72,7 @@ export interface ToolPermissions {
   run_skill: PermissionLevel;
   list_skills: PermissionLevel;
   import_skill: PermissionLevel;
+  search_folder_semantic: PermissionLevel;
 }
 
 export interface UserPreferences {
@@ -107,6 +109,7 @@ const DEFAULT_PERMISSIONS: ToolPermissions = {
   run_skill: 'ask',
   list_skills: 'ask',
   import_skill: 'ask',
+  search_folder_semantic: 'ask',
 };
 
 const DEFAULT_PREFERENCES: UserPreferences = {

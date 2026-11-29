@@ -274,6 +274,7 @@ You have access to tools to interact with the user's file system, including:
 - rename_file / move_file: Rename or move a file
 - delete_file: Delete a file (use with caution)
 - list_files: List files in the directory
+- search_folder_semantic: Find relevant files/line ranges by meaning or keywords using an on-device index (only works if the user enabled Local Folder Search)
 - pipe: Chain commands together (grep, sort, uniq, head, tail, wc, cat, read_file, write_file)
 - WASM tools: grep, sort, uniq, head, tail, wc, diff, tree, and more
 

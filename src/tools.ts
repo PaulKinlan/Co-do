@@ -9,6 +9,9 @@ import { fileSystemManager } from './fileSystem';
 import { preferencesManager, ToolName } from './preferences';
 import { toolResultCache, generateContentSummary } from './toolResultCache';
 import { generateUnifiedDiff } from './diff';
+import { applyEdits } from './file-edits';
+import type { DiffPreviewRequest } from './diff-preview';
+import { folderSearchService } from './folder-search/service';
 import {
   registerPipeable,
   getPipeable,
@@ -24,11 +27,21 @@ import {
 } from './skills';
 
 /**
+ * Extra, display-only context passed to the permission dialog.
+ * `diffPreview` lets the dialog render an inline unified diff of the exact
+ * change a write/edit tool is about to make.
+ */
+export interface PermissionContext {
+  diffPreview?: DiffPreviewRequest;
+}
+
+/**
  * Permission dialog callback type
  */
 export type PermissionCallback = (
   toolName: ToolName,
-  args: unknown
+  args: unknown,
+  context?: PermissionContext
 ) => Promise<boolean>;
 
 let permissionCallback: PermissionCallback | null = null;
@@ -43,9 +56,10 @@ export function setPermissionCallback(callback: PermissionCallback): void {
 /**
  * Check if a tool can be executed based on permissions
  */
-async function checkPermission(
+export async function checkPermission(
   toolName: ToolName,
-  args: unknown
+  args: unknown,
+  contextProvider?: () => Promise<PermissionContext | undefined>
 ): Promise<boolean> {
   const permission = preferencesManager.getToolPermission(toolName);
 
@@ -58,10 +72,36 @@ async function checkPermission(
       if (!permissionCallback) {
         throw new Error('Permission callback not set');
       }
-      return await permissionCallback(toolName, args);
+      {
+        // Context (e.g. a diff preview) is only computed when we actually
+        // need to ask, and never blocks the request if it fails.
+        let context: PermissionContext | undefined;
+        if (contextProvider) {
+          try {
+            context = await contextProvider();
+          } catch (error) {
+            console.debug(`Permission preview for ${toolName} unavailable:`, error);
+          }
+        }
+        return await permissionCallback(toolName, args, context);
+      }
     default:
       return false;
   }
+}
+
+/**
+ * Build the before/after diff preview for a full-content write.
+ * Missing files are previewed as new files (empty "before").
+ */
+async function buildWritePreview(path: string, content: string): Promise<PermissionContext> {
+  let before = '';
+  let isNewFile = true;
+  if (fileSystemManager.isFile(path)) {
+    before = await fileSystemManager.readFile(path);
+    isNewFile = false;
+  }
+  return { diffPreview: { path, before, after: content, isNewFile } };
 }
 
 /**
@@ -126,7 +166,11 @@ export const createFileTool = tool({
       .default(''),
   }),
   execute: async (input) => {
-    const allowed = await checkPermission('create_file', { path: input.path, content: input.content });
+    const allowed = await checkPermission(
+      'create_file',
+      { path: input.path, content: input.content },
+      async () => buildWritePreview(input.path, input.content)
+    );
     if (!allowed) {
       return { error: 'Permission denied to create file' };
     }
@@ -157,7 +201,11 @@ export const writeFileTool = tool({
     content: z.string().describe('The new content for the file'),
   }),
   execute: async (input) => {
-    const allowed = await checkPermission('write_file', { path: input.path, content: input.content });
+    const allowed = await checkPermission(
+      'write_file',
+      { path: input.path, content: input.content },
+      async () => buildWritePreview(input.path, input.content)
+    );
     if (!allowed) {
       return { error: 'Permission denied to write file' };
     }
@@ -1024,121 +1072,29 @@ export const editFileTool = tool({
       .describe('If true, preview the diff without writing changes to the file'),
   }),
   execute: async (input) => {
-    const allowed = await checkPermission('edit_file', { path: input.path, edits: input.edits });
+    const allowed = await checkPermission(
+      'edit_file',
+      { path: input.path, edits: input.edits },
+      async () => {
+        const before = await fileSystemManager.readFile(input.path);
+        const outcome = applyEdits(before, input.edits);
+        // Invalid edits are reported after approval exactly as before;
+        // there is simply nothing to preview.
+        if (!outcome.ok) return undefined;
+        return { diffPreview: { path: input.path, before, after: outcome.content } };
+      }
+    );
     if (!allowed) {
       return { error: 'Permission denied to edit file' };
     }
 
     try {
       const originalContent = await fileSystemManager.readFile(input.path);
-      let content = originalContent;
-      const editResults: Array<{
-        editIndex: number;
-        mode: 'search_replace' | 'line';
-        description: string;
-      }> = [];
-
-      // Apply each edit sequentially
-      for (let i = 0; i < input.edits.length; i++) {
-        const edit = input.edits[i]!;
-
-        // Validate: must provide old_text or line, not both
-        if (edit.old_text !== undefined && edit.line !== undefined) {
-          return {
-            error: `Edit ${i + 1}: Provide either old_text (search/replace) or line (line-based), not both.`,
-          };
-        }
-        if (edit.old_text === undefined && edit.line === undefined) {
-          return {
-            error: `Edit ${i + 1}: Must provide either old_text (search/replace) or line (line-based).`,
-          };
-        }
-
-        if (edit.old_text !== undefined) {
-          // Search & Replace mode
-          if (edit.old_text === '') {
-            return {
-              error: `Edit ${i + 1}: old_text must not be empty. Provide the exact text to find and replace.`,
-            };
-          }
-
-          const occurrences = content.split(edit.old_text).length - 1;
-
-          if (occurrences === 0) {
-            return {
-              error: `Edit ${i + 1}: old_text not found in file. The text to find must match exactly (including whitespace and indentation).`,
-            };
-          }
-
-          if (occurrences > 1 && !edit.replace_all) {
-            return {
-              error: `Edit ${i + 1}: old_text found ${occurrences} times. Provide more surrounding context to make it unique, or set replace_all to true.`,
-            };
-          }
-
-          if (edit.replace_all) {
-            content = content.split(edit.old_text).join(edit.new_text);
-            editResults.push({
-              editIndex: i,
-              mode: 'search_replace',
-              description: `Replaced ${occurrences} occurrence(s)`,
-            });
-          } else {
-            // Replace first (and only) occurrence
-            const idx = content.indexOf(edit.old_text);
-            content = content.slice(0, idx) + edit.new_text + content.slice(idx + edit.old_text.length);
-            editResults.push({
-              editIndex: i,
-              mode: 'search_replace',
-              description: 'Replaced 1 occurrence',
-            });
-          }
-        } else if (edit.line !== undefined) {
-          // Line-based mode
-          const lines = content.split('\n');
-          const startLine = edit.line;
-          const endLine = edit.end_line ?? startLine;
-
-          if (startLine > lines.length) {
-            return {
-              error: `Edit ${i + 1}: line ${startLine} is beyond end of file (${lines.length} lines).`,
-            };
-          }
-          if (endLine > lines.length) {
-            return {
-              error: `Edit ${i + 1}: end_line ${endLine} is beyond end of file (${lines.length} lines).`,
-            };
-          }
-          if (endLine < startLine) {
-            return {
-              error: `Edit ${i + 1}: end_line (${endLine}) must be >= line (${startLine}).`,
-            };
-          }
-
-          // Replace the line range with new content
-          const startIdx = startLine - 1;
-          const endIdx = endLine; // slice endIdx is exclusive
-          const newLines = edit.new_text === '' ? [] : edit.new_text.split('\n');
-
-          lines.splice(startIdx, endIdx - startIdx, ...newLines);
-          content = lines.join('\n');
-
-          const lineRange = startLine === endLine ? `line ${startLine}` : `lines ${startLine}-${endLine}`;
-          if (edit.new_text === '') {
-            editResults.push({
-              editIndex: i,
-              mode: 'line',
-              description: `Deleted ${lineRange}`,
-            });
-          } else {
-            editResults.push({
-              editIndex: i,
-              mode: 'line',
-              description: `Replaced ${lineRange} with ${newLines.length} line(s)`,
-            });
-          }
-        }
+      const outcome = applyEdits(originalContent, input.edits);
+      if (!outcome.ok) {
+        return { error: outcome.error };
       }
+      const { content, editResults } = outcome;
 
       // Generate unified diff
       const { diff, hasChanges } = generateUnifiedDiff(
@@ -1466,6 +1422,57 @@ export const importSkillTool = tool({
   },
 });
 
+// ============================================================================
+// LOCAL FOLDER SEARCH
+// ============================================================================
+
+/**
+ * Opt-in, 100% client-side semantic + keyword search over the opened folder.
+ * The index lives in IndexedDB on this device; only the returned snippets are
+ * shared with the AI provider (exactly like grep/cat results).
+ */
+export const searchFolderSemanticTool = tool({
+  description:
+    'Search the opened folder by meaning and keywords using a local, on-device index (nothing is uploaded to build it). Returns the most relevant files with line ranges and short snippets. Use this to find where a concept, feature or symbol lives before opening files. Requires the user to have enabled Local Folder Search (Cmd/Ctrl+K).',
+  inputSchema: z.object({
+    query: z.string().min(1).describe('Natural-language or keyword query, e.g. "where are API keys stored"'),
+    limit: z.number().int().min(1).max(25).optional().default(8).describe('Maximum number of results (default 8)'),
+  }),
+  execute: async (input) => {
+    const allowed = await checkPermission('search_folder_semantic', { query: input.query, limit: input.limit });
+    if (!allowed) {
+      return { error: 'Permission denied to search folder' };
+    }
+    if (!folderSearchService.hasFolder()) {
+      return { error: 'No folder is open. Ask the user to select a folder first.' };
+    }
+    if (!folderSearchService.isEnabled()) {
+      return {
+        error:
+          'Local folder search is disabled. Ask the user to enable it (press Cmd/Ctrl+K and choose "Enable local index"), or use list_files/pipe with grep instead.',
+      };
+    }
+
+    try {
+      const hits = await folderSearchService.search(input.query, input.limit);
+      return {
+        success: true,
+        query: input.query,
+        engine: folderSearchService.getProviderId(),
+        resultCount: hits.length,
+        results: hits.map((h) => ({
+          path: h.path,
+          lines: `${h.startLine}-${h.endLine}`,
+          score: h.score,
+          snippet: h.snippet,
+        })),
+      };
+    } catch (error) {
+      return { error: `Folder search failed: ${(error as Error).message}` };
+    }
+  },
+});
+
 /**
  * All available tools for AI
  */
@@ -1488,4 +1495,5 @@ export const fileTools: Record<string, Tool> = {
   run_skill: runSkillTool,
   list_skills: listSkillsTool,
   import_skill: importSkillTool,
+  search_folder_semantic: searchFolderSemanticTool,
 };

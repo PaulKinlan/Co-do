@@ -7,11 +7,23 @@
  *
  * Note: This uses the single-threaded FFmpeg core which does NOT require
  * SharedArrayBuffer or COOP/COEP headers.
+ *
+ * Supported requests are first attempted through the mediabunny/WebCodecs
+ * fast path (see ./webcodecs-fast-path.ts), which avoids loading the FFmpeg
+ * WASM core entirely; anything else falls back to FFmpeg unchanged.
  */
 
 import type { ToolExecutionResult } from '../types';
 import { WasmToolLoader } from '../loader';
 import { uint8ArrayToBase64, base64ToUint8Array, parseShellArgs } from './utils';
+import {
+  planFastPath,
+  selectMediaEngine,
+  detectWebCodecsSupport,
+  normalizeMediaEngine,
+  executeFastPath,
+  type MediaEngine,
+} from './webcodecs-fast-path';
 
 /**
  * Path to the FFmpeg core JS file (Emscripten glue code), served from
@@ -75,19 +87,69 @@ async function ensureInitialized(wasmBinary: ArrayBuffer): Promise<void> {
 }
 
 /**
+ * Try the mediabunny/WebCodecs fast path.
+ *
+ * Returns a successful ToolExecutionResult when the fast path handled the
+ * request, or `{ fallbackNote }` describing why FFmpeg WASM must be used
+ * (the note is empty when the fallback is silent, e.g. an `auto` request
+ * that the planner simply doesn't cover).
+ */
+async function tryFastPath(
+  cmdArgs: string[],
+  inputFilename: string,
+  outputFilename: string,
+  inputBytes: Uint8Array,
+  requested: MediaEngine
+): Promise<{ result: ToolExecutionResult } | { fallbackNote: string }> {
+  if (requested === 'ffmpeg') return { fallbackNote: '' };
+
+  const planResult = planFastPath({ args: cmdArgs, inputFilename, outputFilename });
+  const selection = selectMediaEngine(planResult, detectWebCodecsSupport(), requested);
+
+  if (selection.engine !== 'webcodecs' || !planResult.supported) {
+    // Only surface the reason when the caller explicitly asked for WebCodecs.
+    return {
+      fallbackNote: requested === 'webcodecs'
+        ? `[fast-path] ${selection.reason}; using FFmpeg WASM`
+        : '',
+    };
+  }
+
+  try {
+    const outputBytes = await executeFastPath(planResult.plan, inputBytes);
+    return {
+      result: {
+        success: true,
+        stdout: uint8ArrayToBase64(outputBytes),
+        stderr: `[fast-path] mediabunny/WebCodecs (${selection.reason}; FFmpeg WASM not loaded)`,
+        exitCode: 0,
+        stdoutBinary: outputBytes,
+      },
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.debug('FFmpeg fast path failed, falling back to FFmpeg WASM:', error);
+    return { fallbackNote: `[fast-path] failed (${message}); fell back to FFmpeg WASM` };
+  }
+}
+
+/**
  * Execute an FFmpeg operation.
  *
+ * Before loading the FFmpeg WASM core, supported requests (trim, remux,
+ * simple transcode/scale/fps between mp4/mov/webm/mkv) are attempted through
+ * the hardware-accelerated mediabunny/WebCodecs fast path. Anything
+ * unsupported, or any fast-path failure, falls back to FFmpeg WASM.
+ *
  * @param wasmBinary - The cached WASM binary from IndexedDB
- * @param args - Tool arguments from the AI (input, inputFilename, args, outputFilename)
+ * @param args - Tool arguments from the AI (input, inputFilename, args,
+ *   outputFilename, engine)
  */
 export async function execute(
   wasmBinary: ArrayBuffer,
   args: Record<string, unknown>
 ): Promise<ToolExecutionResult> {
   try {
-    await ensureInitialized(wasmBinary);
-    const ffmpeg = ffmpegInstance!;
-
     const inputFilename = args.inputFilename as string;
     const ffmpegArgs = args.args as string;
     const outputFilename = args.outputFilename as string;
@@ -128,11 +190,29 @@ export async function execute(
       };
     }
 
+    const cmdArgs = parseShellArgs(ffmpegArgs);
+
+    // --- Fast path: mediabunny + WebCodecs (no FFmpeg WASM load) ---
+    const fast = await tryFastPath(
+      cmdArgs,
+      inputFilename,
+      outputFilename,
+      inputBytes,
+      normalizeMediaEngine(args.engine)
+    );
+    if ('result' in fast) return fast.result;
+    const fallbackNote = fast.fallbackNote;
+    const withNote = (stderr: string): string =>
+      fallbackNote ? (stderr ? `${fallbackNote}\n${stderr}` : fallbackNote) : stderr;
+
+    // --- FFmpeg WASM path ---
+    await ensureInitialized(wasmBinary);
+    const ffmpeg = ffmpegInstance!;
+
     // Write input file to FFmpeg's virtual filesystem
     await ffmpeg.writeFile(inputFilename, inputBytes);
 
-    // Parse and execute FFmpeg command
-    const cmdArgs = parseShellArgs(ffmpegArgs);
+    // Execute FFmpeg command
     const exitCode = await ffmpeg.exec(['-i', inputFilename, ...cmdArgs, outputFilename]);
 
     if (exitCode !== 0) {
@@ -143,7 +223,7 @@ export async function execute(
       return {
         success: false,
         stdout: '',
-        stderr: `FFmpeg exited with code ${exitCode}`,
+        stderr: withNote(`FFmpeg exited with code ${exitCode}`),
         exitCode,
         error: `FFmpeg exited with code ${exitCode}`,
       };
@@ -162,7 +242,7 @@ export async function execute(
     return {
       success: true,
       stdout: uint8ArrayToBase64(outputBytes),
-      stderr: '',
+      stderr: withNote(''),
       exitCode: 0,
       stdoutBinary: outputBytes,
     };
@@ -177,4 +257,3 @@ export async function execute(
     };
   }
 }
-
