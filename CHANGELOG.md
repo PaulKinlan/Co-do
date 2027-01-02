@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.67] - 2027-01-02
+
+### Other
+
+- Group security fixes and separate major updates
+
 ## [0.1.66] - 2026-11-29
 
 ### Added
@@ -737,5 +743,7 @@ We've improved our changelog and version tracking to automatically update the ap
 
 [0.1.65]: https://github.com/PaulKinlan/Co-do/compare/v0.1.64......v0.1.65
 
-[Unreleased]: https://github.com/PaulKinlan/Co-do/compare/v0.1.66...HEAD
 [0.1.66]: https://github.com/PaulKinlan/Co-do/compare/v0.1.65......v0.1.66
+
+[Unreleased]: https://github.com/PaulKinlan/Co-do/compare/v0.1.67...HEAD
+[0.1.67]: https://github.com/PaulKinlan/Co-do/compare/v0.1.66......v0.1.67
