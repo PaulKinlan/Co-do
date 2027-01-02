@@ -7,16 +7,27 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 5
-    reviewers:
-      - "PaulKinlan"
     labels:
       - "dependencies"
       - "npm"
     versioning-strategy: "increase"
     groups:
       dependencies:
-        patterns:
-          - "*"
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      major-updates:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["major"]
+      security-updates:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      major-security-updates:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: ["major"]
 
   # GitHub Actions dependencies
   - package-ecosystem: "github-actions"
@@ -25,8 +36,6 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 3
-    reviewers:
-      - "PaulKinlan"
     labels:
       - "dependencies"
       - "github-actions"
@@ -35,5 +44,18 @@ updates:
       include: "scope"
     groups:
       github-actions:
-        patterns:
-          - "*"
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      actions-major-updates:
+        applies-to: version-updates
+        patterns: ["*"]
+        update-types: ["major"]
+      actions-security-updates:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+      actions-major-security-updates:
+        applies-to: security-updates
+        patterns: ["*"]
+        update-types: ["major"]
